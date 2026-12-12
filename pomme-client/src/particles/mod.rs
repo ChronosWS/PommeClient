@@ -11,8 +11,7 @@
 //! destruction directly adds Terrain instances; item effects use the legacy
 //! store. Leaf values, typed
 //! tokens and sealed options erasure are real data/bridges, not placeholder
-//! behavior. The ordinary contract_exemplar
-//! needs a caller's real provider and resource/atlas initializer.
+//! behavior.
 //!
 //! Root contracts describe identity, instances and extraction values. Resources
 //! own provider bindings, descriptions and sprites; runtime owns engine/groups;
@@ -23,48 +22,59 @@
     reason = "Particle contracts beyond root ownership/ticking await producer and renderer adoption"
 )]
 
-mod accessors;
+mod argb;
 pub(crate) mod block_particle_option;
 mod builtin;
-mod contract_exemplars;
+pub(crate) mod color_particle_option;
 pub(crate) mod dust_color_transition_options;
 pub(crate) mod dust_particle_options;
+pub(crate) mod geyser_base_particle_options;
+pub(crate) mod geyser_particle_options;
+pub(crate) mod item_particle_option;
 mod particle;
 pub(crate) mod particle_engine_access;
 mod particle_provider;
 mod particle_types;
+pub(crate) mod position_source;
 pub(crate) mod power_particle_option;
 mod registry;
 pub(crate) mod render;
 mod resources;
 mod runtime;
+pub(crate) mod sculk_charge_particle_options;
+pub(crate) mod server_particle;
+pub(crate) mod shriek_particle_option;
 mod single_quad_particle;
+pub(crate) mod spell_particle_option;
+pub(crate) mod trail_particle_option;
 pub(crate) mod types;
+pub(crate) mod vibration_particle_option;
 
-pub(crate) use self::builtin::{TerrainParticle, register_builtin_providers};
+pub(crate) use self::builtin::{
+    FireworkSounds, TerrainParticle, create_fireworks, register_builtin_providers, take_due_sounds,
+};
 pub(crate) use self::particle_types::ParticleTypes;
 #[allow(
     unused_imports,
     reason = "Some contract exports await producer and renderer adoption"
 )]
 pub use self::{
-    builtin::{FlameParticle, FlameProvider, SmokeParticle, SmokeProvider},
-    contract_exemplars::{
-        ExemplarError, FireworkSpark, contract_exemplar, contract_exemplar_firework,
-        contract_exemplar_flame, contract_exemplar_smoke, contract_registry_exemplar,
-    },
+    builtin::FlameParticle,
     particle::{Particle, ParticleRef},
     particle_provider::ParticleProvider,
     registry::{MappedParticleRegistry, ParticleRegistry, ParticleTypeRegistrationError},
     render::{
-        ParticleFacing, ParticleLayer, ParticleLight, ParticleRenderType, ParticleView,
-        ParticlesRenderState, QuadParticleRenderState,
+        ElderGuardianParticleRenderState, ParticleFacing, ParticleLayer, ParticleLight,
+        ParticleRenderType, ParticleView, ParticlesRenderState, QuadParticleRenderState,
     },
     resources::{
         MappedParticleResources, ParticleAtlasSprites, ParticleDescription, ParticleResources,
         PreparedParticleDescriptions, SpriteParticleRegistration, SpriteSet,
     },
-    runtime::{NoRenderParticleGroup, ParticleEngine, ParticleGroup, QuadParticleGroup},
+    runtime::{
+        ElderGuardianParticleGroup, NoRenderParticleGroup, ParticleEngine, ParticleGroup,
+        QuadParticleGroup,
+    },
     single_quad_particle::SingleQuadParticle,
     types::{
         ParticleLimit, ParticleOptions, ParticleType, ParticleTypeInfo, SimpleParticleType,

@@ -1,132 +1,62 @@
 //! Concrete Vanilla Flame behavior, independent of engine/runtime adoption.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, ParticleState, move_without_collision, particle_impl, randomized_motion,
 };
-use super::super::particle_provider::ParticleProvider;
-use super::super::render::{
-    ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
-use super::super::resources::particle_resources::SpriteParticleRegistration;
-use super::super::resources::sprite_set::SpriteSet;
+use super::super::particle_provider::SpriteRegistration;
+use super::super::render::{ParticleLayer, ParticleLight};
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    on_ground,
-    stopped_by_collision,
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked
-))]
-#[pomme_particle_macros::quad_accessors]
-pub struct FlameParticle {}
+pub struct FlameParticle {
+    state: ParticleState,
+    quad: QuadState,
+}
 
 impl FlameParticle {
     fn new(position: DVec3, auxiliary: DVec3, sprite: AtlasRegion) -> Self {
         // Sprite selection already used the engine RNG. This independent stream
         // preserves Vanilla's instance draw purposes, not Java seed sequences.
         let mut random = fastrand::Rng::new();
-        let bounds = bounds_at(position, 0.2, 0.2);
-        let previous_position = position;
+        let mut state = ParticleState::new(position);
         // The base lifetime is overwritten, but its draw still precedes motion.
         let _base_lifetime = (4.0 / (random.f32() * 0.9 + 0.1)) as u32;
-        let mut velocity = randomized_motion(&mut random, auxiliary);
-        let quad_size = randomized_quad_size(&mut random);
-        velocity = velocity * f64::from(0.01_f32) + auxiliary;
+        let velocity = randomized_motion(&mut random, auxiliary);
+        let quad = QuadState::new(sprite, randomized_quad_size(&mut random));
+        state.velocity = velocity * f64::from(0.01_f32) + auxiliary;
+        state.friction = 0.96;
         // Rising jitters only current coordinates, leaving bounds and history
         // at the requested spawn until movement synchronizes from the bounds.
-        let position = position
-            + DVec3::new(
-                f64::from((random.f32() - random.f32()) * 0.05),
-                f64::from((random.f32() - random.f32()) * 0.05),
-                f64::from((random.f32() - random.f32()) * 0.05),
-            );
-        // Accepted f32 adaptation: Java's final lifetime denominator uses
-        // doubles.
-        let lifetime = (8.0_f32 / (random.f32() * 0.8_f32 + 0.2_f32)) as u32 + 4;
-        Self {
-            position,
-            previous_position,
-            velocity,
-            bounds,
-            width: 0.2,
-            height: 0.2,
-            removed: false,
-            has_physics: true,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
-        }
+        state.position += DVec3::new(
+            f64::from((random.f32() - random.f32()) * 0.05),
+            f64::from((random.f32() - random.f32()) * 0.05),
+            f64::from((random.f32() - random.f32()) * 0.05),
+        );
+        state.lifetime = (8.0_f64 / (f64::from(random.f32()) * 0.8 + 0.2)) as u32 + 4;
+        Self { state, quad }
     }
 }
 
 impl Particle for FlameParticle {
-    crate::particles::accessors::forward_particle_accessors!(FlameParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
-
-    fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age += 1;
-        if age >= self.lifetime {
-            self.remove();
-        } else {
-            // Gravity is zero; Flame's move never establishes on-ground state.
-            self.move_by(context, self.velocity);
-            self.velocity *= f64::from(0.96_f32);
-        }
-    }
+    particle_impl!(quad);
 
     fn move_by(&mut self, _world: &LevelContext<'_>, displacement: DVec3) {
-        move_without_collision(&mut self.bounds, &mut self.position, displacement);
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
+        move_without_collision(
+            &mut self.state.bounds,
+            &mut self.state.position,
+            displacement,
         );
     }
 
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
-    }
-
     fn get_light_coords(&self, world: &LevelContext<'_>, partial_tick: f32) -> ParticleLight {
-        let base = world.get_light_coords(self.position);
-        let s = (self.age as f32 + partial_tick) / self.lifetime as f32;
+        let base = world.get_light_coords(self.state.position);
+        let s = (self.state.age as f32 + partial_tick) / self.state.lifetime as f32;
         let emitted = (s.clamp(0.0, 1.0) * 240.0) as u16;
         ParticleLight {
             block: (u16::from(base.block) + emitted).min(240) as u8,
@@ -136,105 +66,26 @@ impl Particle for FlameParticle {
 }
 
 impl SingleQuadParticle for FlameParticle {
-    crate::particles::accessors::forward_quad_accessors!(FlameParticle);
-
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
+    quad_impl!();
 
     fn get_quad_size(&self, partial_tick: f32) -> f32 {
-        let s = (self.age as f32 + partial_tick) / self.lifetime as f32;
-        self.quad_size * (1.0 - s * s * 0.5)
+        let s = (self.state.age as f32 + partial_tick) / self.state.lifetime as f32;
+        self.quad.quad_size * (1.0 - s * s * 0.5)
     }
 
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
     }
-
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
-    }
 }
 
-/// Rust spelling of Vanilla `FlameParticle.Provider`.
-pub struct FlameProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const FLAME: SpriteRegistration<SimpleParticleType, FlameParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        FlameParticle::new(position, auxiliary, sprites.get_random(random))
+    });
 
-impl FlameProvider {
-    pub fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for FlameProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(FlameParticle::new(
-            position, auxiliary, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct FlameParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for FlameParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(FlameProvider::new(sprite_set))
-    }
-}
-
-/// Rust spelling of Vanilla `FlameParticle.SmallFlameProvider`.
-struct SmallFlameProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl SmallFlameProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for SmallFlameProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = FlameParticle::new(position, auxiliary, sprite);
-        particle.scale(0.5_f32);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SmallFlameParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SmallFlameParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SmallFlameProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const SMALL_FLAME: SpriteRegistration<SimpleParticleType, FlameParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        let mut particle = FlameParticle::new(position, auxiliary, sprites.get_random(random));
+        particle.scale(0.5);
+        particle
+    });

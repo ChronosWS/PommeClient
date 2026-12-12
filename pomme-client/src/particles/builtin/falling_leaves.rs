@@ -1,37 +1,22 @@
-//! Source FallingLeavesParticle / FallingParticle, Cherry and Pale Oak
-//! providers only.
-
-use std::cell::RefCell;
-use std::rc::Rc;
+//! Source FallingLeavesParticle / FallingParticle with its Cherry, Pale Oak,
+//! Poplar and Tinted providers.
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, resized_bounds, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
-use super::super::render::{
-    ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
-use super::super::resources::particle_resources::SpriteParticleRegistration;
-use super::super::resources::sprite_set::SpriteSet;
+use super::super::color_particle_option::ColorParticleOption;
+use super::super::particle::{Particle, ParticleState, particle_impl};
+use super::super::particle_provider::SpriteRegistration;
+use super::super::render::ParticleLayer;
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    age,
-    lifetime,
-    friction,
-    speed_up_when_y_motion_is_blocked,
-))]
-#[pomme_particle_macros::quad_accessors]
 pub struct FallingLeavesParticle {
-    remaining: i32,
+    state: ParticleState,
+    quad: QuadState,
     rot_speed: f32,
     spin_acceleration: f32,
     wind_big: f32,
@@ -67,25 +52,17 @@ impl FallingLeavesParticle {
         let size = scale * if random.bool() { 0.05_f32 } else { 0.075_f32 };
         let particle_random = random.f32();
         let flow_angle = f64::from(particle_random * 60.0_f32).to_radians();
-        Self {
-            position,
-            previous_position: position,
+        let mut state = ParticleState {
+            lifetime: 300,
             velocity: DVec3::new(0.0, f64::from(-start_velocity), 0.0),
-            bounds: resized_bounds(bounds_at(position, 0.2_f32, 0.2_f32), size, size),
-            width: size,
-            height: size,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            remaining: 300,
-            quad_size: size,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
             gravity: fall_acceleration * 1.2_f32 * 0.0025_f32,
+            friction: 1.0,
+            ..ParticleState::new(position)
+        };
+        state.set_size(size, size);
+        Self {
+            state,
+            quad: QuadState::new(sprite, size),
             rot_speed,
             spin_acceleration,
             wind_big: side_acceleration,
@@ -98,24 +75,28 @@ impl FallingLeavesParticle {
     }
 }
 
-impl Particle for FallingLeavesParticle {
-    crate::particles::accessors::forward_particle_accessors!(FallingLeavesParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
+impl FallingLeavesParticle {
+    fn swirling(position: DVec3, sprite: AtlasRegion) -> Self {
+        Self::new(position, sprite, 0.07, 10.0, true, false, 2.0, 0.021)
     }
+}
+
+impl Particle for FallingLeavesParticle {
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let remaining = self.remaining;
-        self.remaining = self.remaining.wrapping_sub(1);
-        if remaining <= 0 {
+        self.state.previous_position = self.state.position;
+        // Vanilla lets lifetime reach -1 once removed; we stop at 0 since
+        // nothing reads it after that.
+        let lifetime = self.state.lifetime;
+        self.state.lifetime = lifetime.saturating_sub(1);
+        if lifetime == 0 {
             self.remove();
         }
-        if self.removed {
+        if self.state.removed {
             return;
         }
-        let alive_ticks = (300 - self.remaining) as f32;
+        let alive_ticks = (300 - self.state.lifetime) as f32;
         let relative_age = (alive_ticks / 300.0_f32).min(1.0_f32);
         let mut xa = 0.0;
         let mut za = 0.0;
@@ -131,167 +112,68 @@ impl Particle for FallingLeavesParticle {
                 * (f64::from(relative_age) * self.swirl_period).sin()
                 * f64::from(self.wind_big);
         }
-        self.velocity.x += xa * f64::from(0.0025_f32);
-        self.velocity.z += za * f64::from(0.0025_f32);
-        self.velocity.y -= f64::from(self.gravity);
+        self.state.velocity.x += xa * f64::from(0.0025_f32);
+        self.state.velocity.z += za * f64::from(0.0025_f32);
+        self.state.velocity.y -= f64::from(self.state.gravity);
         self.rot_speed += self.spin_acceleration / 20.0_f32;
-        self.previous_roll = self.roll;
-        self.roll += self.rot_speed / 20.0_f32;
-        self.move_by(context, self.velocity);
-        if self.on_ground
-            || (self.remaining < 299 && (self.velocity.x == 0.0 || self.velocity.z == 0.0))
+        self.quad.previous_roll = self.quad.roll;
+        self.quad.roll += self.rot_speed / 20.0_f32;
+        self.move_by(context, self.state.velocity);
+        if self.state.on_ground
+            || (self.state.lifetime < 299
+                && (self.state.velocity.x == 0.0 || self.state.velocity.z == 0.0))
         {
             self.remove();
         }
-        if !self.removed {
-            self.velocity *= f64::from(1.0_f32);
+        if !self.state.removed {
+            self.state.velocity *= f64::from(self.state.friction);
         }
-    }
-
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            move_without_collision(&mut self.bounds, &mut self.position, allowed);
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
-        }
-    }
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn get_age(&self) -> u32 {
-        0
-    }
-    // The trait is unsigned; keep Source's signed countdown (including terminal
-    // -1) locally.
-    fn get_lifetime(&self) -> u32 {
-        self.remaining.max(0) as u32
-    }
-    fn set_lifetime(&mut self, lifetime: u32) {
-        self.remaining = lifetime.min(i32::MAX as u32) as i32;
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2_f32 * factor, 0.2_f32 * factor);
     }
 }
 
 impl SingleQuadParticle for FallingLeavesParticle {
-    crate::particles::accessors::forward_quad_accessors!();
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(0, self.get_lifetime());
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
     }
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_quantized_camera_quad(self, self.previous_roll, world, view, output);
-    }
 }
 
-pub struct CherryProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+type FallingLeavesRegistration = SpriteRegistration<SimpleParticleType, FallingLeavesParticle>;
 
-impl ParticleProvider<SimpleParticleType> for CherryProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(FallingLeavesParticle::new(
-            position, sprite, 0.25, 2.0, false, true, 1.0, 0.0,
-        ))))
-    }
-}
+pub(in crate::particles) const CHERRY: FallingLeavesRegistration =
+    SpriteRegistration::new(|sprites, _, _, position, _, random| {
+        let sprite = sprites.get_random(random);
+        FallingLeavesParticle::new(position, sprite, 0.25, 2.0, false, true, 1.0, 0.0)
+    });
 
-pub struct PaleOakProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const PALE_OAK: FallingLeavesRegistration =
+    SpriteRegistration::new(|sprites, _, _, position, _, random| {
+        FallingLeavesParticle::swirling(position, sprites.get_random(random))
+    });
 
-impl ParticleProvider<SimpleParticleType> for PaleOakProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(FallingLeavesParticle::new(
-            position, sprite, 0.07, 10.0, true, false, 2.0, 0.021,
-        ))))
-    }
-}
+pub(in crate::particles) const POPLAR: FallingLeavesRegistration = PALE_OAK;
 
-pub(in crate::particles) struct CherryParticleRegistration;
-impl SpriteParticleRegistration<SimpleParticleType> for CherryParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(CherryProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const TINTED: SpriteRegistration<
+    ColorParticleOption,
+    FallingLeavesParticle,
+> = SpriteRegistration::new(|sprites, options, _, position, _, random| {
+    let mut particle = FallingLeavesParticle::swirling(position, sprites.get_random(random));
+    particle.set_color(options.rgb());
+    particle
+});
 
-pub(in crate::particles) struct PaleOakParticleRegistration;
-impl SpriteParticleRegistration<SimpleParticleType> for PaleOakParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(PaleOakProvider {
-            sprites: sprite_set,
-        })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swirling_leaves_use_the_pale_oak_constants() {
+        let particle = FallingLeavesParticle::swirling(DVec3::ZERO, AtlasRegion::UNIT);
+        assert_eq!(particle.state.lifetime, 300);
+        assert_eq!(particle.state.velocity.y, -f64::from(0.021_f32));
+        assert!(particle.swirl && !particle.flow_away);
+        assert!([0.1_f32, 0.15_f32].contains(&particle.state.width));
+        assert_eq!(particle.quad.quad_size, particle.state.width);
     }
 }

@@ -22,6 +22,7 @@ const AMBIENT_HAZE_END: f32 = 1024.0;
 /// outlives a suspend; Android takes the native window away.
 const KEEPS_SURFACE_WHEN_SUSPENDED: bool = cfg!(target_os = "ios");
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -42,7 +43,9 @@ use pipelines::book_preview::BookPreviewPipeline;
 use pipelines::chunk::ChunkPipeline;
 use pipelines::clouds::CloudPipeline;
 use pipelines::entity_outline::EntityOutline;
-use pipelines::entity_renderer::{ArmorRenderInfo, DrawTarget, EntityRenderInfo, EntityRenderer};
+use pipelines::entity_renderer::{
+    ArmorRenderInfo, DrawTarget, EntityRenderInfo, EntityRenderer, elder_guardian_particle,
+};
 use pipelines::entity_shadow::{EntityShadowPipeline, ShadowScene};
 use pipelines::hand::HandPipeline;
 use pipelines::lightmap::{Lightmap, LightmapInfo};
@@ -1943,6 +1946,7 @@ impl Renderer {
             .is_some()
             .then(|| self.player_hand_items(&hands, false));
         let held_items = self.player_hand_items(&hands, true);
+        let entities = &*self.with_particle_entities(entities, engine_particles);
         let item_entities = &*self.with_mob_layers(block_render, item_entities, entities);
         let entity_preview = entity_preview.map(|preview| self.with_preview_hands(preview));
         sky.fog_color = fog::fog_color(&sky, self.camera.forward(), render_distance);
@@ -2393,6 +2397,26 @@ impl Renderer {
             charged_crossbow: crate::player::interaction::is_charged_crossbow(stack),
             shield: stack.kind == pomme_registry::builtin::ItemKind::Shield,
         })
+    }
+
+    /// `entities` plus the models the particle engine submits.
+    fn with_particle_entities<'a>(
+        &self,
+        entities: &'a [EntityRenderInfo],
+        particles: &ParticlesRenderState,
+    ) -> Cow<'a, [EntityRenderInfo]> {
+        if particles.elder_guardians.is_empty() {
+            return Cow::Borrowed(entities);
+        }
+        let eye = self.camera_render_position();
+        let mut all = entities.to_vec();
+        all.extend(
+            particles
+                .elder_guardians
+                .iter()
+                .map(|state| elder_guardian_particle(state, eye)),
+        );
+        Cow::Owned(all)
     }
 
     /// `item_entities` plus the items `entities` hold (vanilla

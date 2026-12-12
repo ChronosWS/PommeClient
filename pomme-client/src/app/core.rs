@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{FloatExt, dvec3};
+use pomme_item::components::Fireworks;
 use pomme_protocol::serverbound::{
     ClientCommand, GamePacket, Input, InteractionHand, MoveFlags, PlayerCommand, ResourcePackAction,
 };
@@ -15,11 +16,12 @@ use winit::window::{CursorGrabMode, Fullscreen, Window};
 
 use crate::app::input::{Action, InputState, STICK_MOVEMENT_THRESHOLD};
 use crate::app::level_load::ReadyInputs;
-use crate::app::phases::in_game::{GameState, root_vehicle};
+use crate::app::phases::in_game::{GameState, client_entities, root_vehicle};
 use crate::app::phases::{ConnectionPhase, Gfx};
 use crate::app::{POSITION_SEND_INTERVAL, POSITION_THRESHOLD_SQ};
 use crate::attribute::{AttributeInstance, AttributeKind, AttributeMap};
 use crate::audio::minecart::{MinecartSound, RidingMinecartSound};
+use crate::audio::{CATEGORY_HOSTILE, SoundRef};
 use crate::chat_component::ComponentText;
 use crate::dirs::DataDirs;
 use crate::discord::DiscordPresence;
@@ -27,11 +29,11 @@ use crate::entity::components::{LookDirection, Position, Velocity};
 use crate::entity::minecart::is_minecart;
 use crate::net::connection::ConnectionHandle;
 use crate::net::{DimensionInfo, NetworkEvent};
-use crate::particle::{ServerParticleKind, next_gaussian};
+use crate::particle::next_gaussian;
 use crate::particles::types::SimpleParticleType;
 use crate::particles::{
     MappedParticleResources, ParticleAtlasSprites, ParticleEngine, ParticleResources,
-    ParticleTypes, PreparedParticleDescriptions, register_builtin_providers,
+    ParticleTypes, PreparedParticleDescriptions, create_fireworks, register_builtin_providers,
 };
 use crate::physics::movement;
 use crate::player::LocalPlayer;
@@ -2669,6 +2671,68 @@ impl AppCore {
         }
     }
 
+    /// Runs `add` against a `ClientLevel` view of `game` that adds particles
+    /// to the canonical engine.
+    fn add_level_particles(
+        &self,
+        game: &GameState,
+        renderer: &Renderer,
+        add: impl FnOnce(&mut LevelContext<'_>),
+    ) {
+        let level_random = game.level_runtime.get_random().clone();
+        let engine_access = self.particle_engine.engine_access();
+        let (grass, foliage, dry) = game.mesh_dispatcher.colormaps();
+        let colors = BlockColors::new(grass, foliage, dry);
+        let appearance = BlockParticleAppearance::new(
+            game.block_registry.render_view(),
+            renderer.uv_map(),
+            &colors,
+            &game.biome_climate,
+        );
+        let level = LevelContext::new(
+            &game.chunk_store,
+            &appearance,
+            game.block_registry.tags(),
+            renderer.camera_render_position(),
+            ParticleStatus::All,
+            &level_random,
+            engine_access.as_ref(),
+        );
+        let entities = client_entities(game, renderer.is_first_person());
+        let mut level = level.with_entity_positions(&entities);
+        add(&mut level);
+    }
+
+    /// `FireworkRocketEntity.handleEntityEvent(17)`.
+    fn explode_firework(&self, game: &GameState, renderer: &Renderer, id: i32) {
+        let Some(rocket) = game
+            .non_living_store
+            .get(id)
+            .filter(|rocket| rocket.kind == EntityKind::FireworkRocket)
+        else {
+            return;
+        };
+        let explosions = rocket
+            .item
+            .as_ref()
+            .and_then(|item| item.component::<Fireworks>())
+            .map(|fireworks| fireworks.explosions)
+            .unwrap_or_default();
+        let (position, velocity) = (*rocket.position, rocket.velocity);
+        let play_sound = !game.silent_entities.contains(&id);
+        self.add_level_particles(game, renderer, |level| {
+            create_fireworks(
+                level,
+                &self.particle_types,
+                &game.firework_sounds,
+                position,
+                velocity,
+                explosions,
+                play_sound,
+            );
+        });
+    }
+
     pub fn drain_network_events(
         &mut self,
         connection: &ConnectionHandle,
@@ -3549,6 +3613,13 @@ impl AppCore {
                             game.sky_state.game_time as i64,
                         )
                         .or(entity.pot_wobble);
+                    } else if let Some(entity) = game
+                        .chunk_store
+                        .block_entities
+                        .get_mut(&pos)
+                        .filter(|entity| entity.kind == BlockEntityKind::PotentSulfur)
+                    {
+                        entity.eruption_tick = Some(game.sky_state.game_time as i64);
                     } else if action_id == 1 {
                         // Chest/shulker: the open-viewer count.
                         game.block_entity_anim.set_open_count(pos, action_parameter);
@@ -4171,241 +4242,50 @@ impl AppCore {
                         }
                     }
                 }
-                // COMPAT: Vanilla expands particle packets in
-                // ClientPacketListener and delegates spawning to ClientLevel.
-                // Moving network packet handling out of AppCore is outside the
-                // particle port's scope.
                 NetworkEvent::LevelParticles {
-                    kind,
+                    particle,
                     override_limiter,
-                    pos,
-                    x_dist,
-                    y_dist,
-                    z_dist,
-                    max_speed,
-                    count,
+                    always_show,
+                    burst,
                 } => {
-                    let dist = dvec3(x_dist as f64, y_dist as f64, z_dist as f64);
-                    let max_speed = max_speed as f64;
-                    let options = match kind {
-                        ServerParticleKind::Smoke
-                        | ServerParticleKind::LargeSmoke
-                        | ServerParticleKind::Flame => {
-                            game.particle_store.add_particles_from_packet(
-                                kind,
-                                override_limiter,
-                                pos,
-                                dist,
-                                max_speed,
-                                count,
-                                renderer.camera_render_position(),
-                            );
-                            continue;
-                        }
-                        ServerParticleKind::CherryLeaves => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.cherry_leaves))
-                        }
-                        ServerParticleKind::PaleOakLeaves => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.pale_oak_leaves))
-                        }
-                        ServerParticleKind::Firework => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.firework))
-                        }
-                        ServerParticleKind::SculkChargePop => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.sculk_charge_pop,
-                        )),
-                        ServerParticleKind::Fishing => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.fishing))
-                        }
-                        ServerParticleKind::EndRod => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.end_rod))
-                        }
-                        ServerParticleKind::Explosion => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.explosion))
-                        }
-                        ServerParticleKind::ExplosionEmitter => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.explosion_emitter,
-                        )),
-                        ServerParticleKind::Heart => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.heart))
-                        }
-                        ServerParticleKind::AngryVillager => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.angry_villager))
-                        }
-                        ServerParticleKind::Note => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.note))
-                        }
-                        ServerParticleKind::SweepAttack => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.sweep_attack))
-                        }
-                        ServerParticleKind::Crit => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.crit))
-                        }
-                        ServerParticleKind::EnchantedHit => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.enchanted_hit))
-                        }
-                        ServerParticleKind::TotemOfUndying => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.totem_of_undying,
-                        )),
-                        ServerParticleKind::SquidInk => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.squid_ink))
-                        }
-                        ServerParticleKind::GlowSquidInk => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.glow_squid_ink))
-                        }
-                        ServerParticleKind::DamageIndicator => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.damage_indicator,
-                        )),
-                        ServerParticleKind::SonicBoom => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.sonic_boom))
-                        }
-                        ServerParticleKind::Snowflake => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.snowflake))
-                        }
-                        ServerParticleKind::Soul => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.soul))
-                        }
-                        ServerParticleKind::SculkSoul => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.sculk_soul))
-                        }
-                        ServerParticleKind::Gust => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.gust))
-                        }
-                        ServerParticleKind::SmallGust => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.small_gust))
-                        }
-                        ServerParticleKind::GustEmitterLarge => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.gust_emitter_large,
-                        )),
-                        ServerParticleKind::GustEmitterSmall => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.gust_emitter_small,
-                        )),
-                        ServerParticleKind::Poof => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.poof))
-                        }
-                        ServerParticleKind::Rain => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.rain))
-                        }
-                        ServerParticleKind::Ash => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.ash))
-                        }
-                        ServerParticleKind::WhiteAsh => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.white_ash))
-                        }
-                        ServerParticleKind::Spit => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.spit))
-                        }
-                        ServerParticleKind::BubblePop => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.bubble_pop))
-                        }
-                        ServerParticleKind::CrimsonSpore => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.crimson_spore))
-                        }
-                        ServerParticleKind::WarpedSpore => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.warped_spore))
-                        }
-                        ServerParticleKind::Dolphin => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.dolphin))
-                        }
-                        ServerParticleKind::Glow => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.glow))
-                        }
-                        ServerParticleKind::Firefly => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.firefly))
-                        }
-                        ServerParticleKind::Nautilus => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.nautilus))
-                        }
-                        ServerParticleKind::VaultConnection => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.vault_connection,
-                        )),
-                        ServerParticleKind::OminousSpawning => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.ominous_spawning,
-                        )),
-                        ServerParticleKind::DrippingDripstoneLava => SimpleParticleType::new(
-                            Rc::clone(&self.particle_types.dripping_dripstone_lava),
-                        ),
-                        ServerParticleKind::DrippingDripstoneWater => SimpleParticleType::new(
-                            Rc::clone(&self.particle_types.dripping_dripstone_water),
-                        ),
-                        ServerParticleKind::FallingDripstoneLava => SimpleParticleType::new(
-                            Rc::clone(&self.particle_types.falling_dripstone_lava),
-                        ),
-                        ServerParticleKind::FallingDripstoneWater => SimpleParticleType::new(
-                            Rc::clone(&self.particle_types.falling_dripstone_water),
-                        ),
-                        ServerParticleKind::FallingNectar => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.falling_nectar))
-                        }
-                        ServerParticleKind::PauseMobGrowth => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.pause_mob_growth,
-                        )),
-                        ServerParticleKind::ResetMobGrowth => SimpleParticleType::new(Rc::clone(
-                            &self.particle_types.reset_mob_growth,
-                        )),
-                        ServerParticleKind::DustPlume => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.dust_plume))
-                        }
-                        ServerParticleKind::NoxiousGas => {
-                            SimpleParticleType::new(Rc::clone(&self.particle_types.noxious_gas))
-                        }
-                        ServerParticleKind::TrialSpawnerDetection => SimpleParticleType::new(
-                            Rc::clone(&self.particle_types.trial_spawner_detection),
-                        ),
-                        ServerParticleKind::TrialSpawnerDetectionOminous => {
-                            SimpleParticleType::new(Rc::clone(
-                                &self.particle_types.trial_spawner_detection_ominous,
-                            ))
-                        }
+                    let Some(options) = self.particle_types.create_options(&particle) else {
+                        continue;
                     };
-                    let level_random = game.level_runtime.get_random().clone();
-                    let engine_access = self.particle_engine.engine_access();
-                    let (grass, foliage, dry) = game.mesh_dispatcher.colormaps();
-                    let colors = BlockColors::new(grass, foliage, dry);
-                    let appearance = BlockParticleAppearance::new(
-                        game.block_registry.render_view(),
-                        renderer.uv_map(),
-                        &colors,
-                        &game.biome_climate,
-                    );
-                    let mut level = LevelContext::new(
-                        &game.chunk_store,
-                        &appearance,
-                        game.block_registry.tags(),
-                        renderer.camera_render_position(),
-                        ParticleStatus::All,
-                        &level_random,
-                        engine_access.as_ref(),
-                    );
-                    if count == 0 {
-                        level.add_particle_with_flags(
-                            &options,
-                            override_limiter,
-                            false,
-                            pos,
-                            dist * max_speed,
-                        );
-                    } else {
-                        for _ in 0..count {
-                            let scatter = dvec3(
-                                next_gaussian() * dist.x,
-                                next_gaussian() * dist.y,
-                                next_gaussian() * dist.z,
-                            );
-                            let vel = dvec3(next_gaussian(), next_gaussian(), next_gaussian())
-                                * max_speed;
+                    self.add_level_particles(game, renderer, |level| {
+                        burst.for_each(fastrand::f64, next_gaussian, |position, velocity| {
                             level.add_particle_with_flags(
-                                &options,
+                                &*options,
                                 override_limiter,
-                                false,
-                                pos + scatter,
-                                vel,
+                                always_show,
+                                position,
+                                velocity,
                             );
-                        }
+                        });
+                    });
+                }
+                NetworkEvent::GuardianElderEffect { play_sound } => {
+                    let position = game.player.position;
+                    let elder_guardian =
+                        SimpleParticleType::new(Rc::clone(&self.particle_types.elder_guardian));
+                    self.add_level_particles(game, renderer, |level| {
+                        level.add_particle(&elder_guardian, position.into(), dvec3(0.0, 0.0, 0.0));
+                    });
+                    if play_sound {
+                        self.audio.play_world_sound(
+                            &SoundRef::event("entity.elder_guardian.curse"),
+                            CATEGORY_HOSTILE,
+                            position,
+                            1.0,
+                            1.0,
+                            fastrand::u64(..),
+                        );
                     }
                 }
                 NetworkEvent::TrackExplosion(explosion) => {
-                    game.particle_store.track_explosion(explosion);
+                    let explosion = explosion.map_particles(|particle| {
+                        particle.and_then(|particle| self.particle_types.create_options(&particle))
+                    });
+                    game.level_runtime.track_explosion(explosion);
                 }
                 NetworkEvent::EntitiesRemoved { ids } => {
                     self.remove_entities(renderer, game, &ids);
@@ -4589,6 +4469,9 @@ impl AppCore {
                 }
                 NetworkEvent::DisplayText { id, spans } => {
                     game.non_living_store.set_display_text(id, spans);
+                }
+                NetworkEvent::FireworkExplode { id } => {
+                    self.explode_firework(game, renderer, id);
                 }
                 NetworkEvent::GolemPunch { id } => {
                     game.entity_store.golem_punch(id);
@@ -5032,6 +4915,15 @@ impl AppCore {
             &SimpleParticleType::new(Rc::clone(&self.particle_types.underwater)),
             &SimpleParticleType::new(Rc::clone(&self.particle_types.dripping_water)),
             &SimpleParticleType::new(Rc::clone(&self.particle_types.dripping_lava)),
+        );
+    }
+
+    pub(crate) fn tick_potent_sulfur(&self, level: &mut LevelContext<'_>, game_time: i64) {
+        crate::world::block::tick_potent_sulfur(
+            level,
+            game_time,
+            &SimpleParticleType::new(Rc::clone(&self.particle_types.noxious_gas_cloud)),
+            &self.particle_types.geyser,
         );
     }
 

@@ -24,6 +24,7 @@ use crate::entity::components::{LookDirection, Position};
 use crate::entity::dimensions::EntityDimensions;
 use crate::entity::light::entity_light;
 use crate::entity::minecart::is_minecart;
+use crate::entity::positions::{ClientEntities, LocalPlayerState};
 use crate::entity::{
     EntityStore, ItemEntityStore, LivingEntity, is_container_entity, is_living_mob, lerp_angle,
     living_entity_dimensions,
@@ -32,6 +33,7 @@ use crate::net::connection::ConnectionHandle;
 use crate::particle::ServerParticleKind;
 use crate::particles::render::{ParticleView, ParticlesRenderState};
 use crate::particles::types::SimpleParticleType;
+use crate::particles::{FireworkSounds, take_due_sounds};
 use crate::player::interaction::{
     HANDS, HitResult, InteractionHand, InteractionState, send_use_swing,
 };
@@ -67,6 +69,7 @@ use crate::ui::death::{self, DeathAction};
 use crate::ui::debug_entries::{self, DebugColumns, DebugEntryInput};
 use crate::ui::pause::{self, PauseAction, PauseScreen};
 use crate::ui::{common, hud};
+use crate::util::next_gaussian_from;
 use crate::world::block::BedDirection;
 use crate::world::block::block_colors::BlockColors;
 use crate::world::block::block_registry::{BlockDefinitions, BlockRegistry};
@@ -225,6 +228,9 @@ pub struct GameState {
     pub entity_kinds: HashMap<i32, EntityKind>,
     /// Entity ids whose shared `DATA_SILENT` flag is currently true.
     pub silent_entities: HashSet<i32>,
+    /// The sounds firework starters asked for, played after the particle
+    /// tick.
+    pub firework_sounds: FireworkSounds,
     /// The local player's playing `ElytraOnPlayerSoundInstance`s.
     pub elytra_winds: Vec<crate::audio::elytra_wind::ElytraWind>,
     /// Each minecart's rumble, by entity id.
@@ -609,6 +615,7 @@ impl GameState {
             entity_positions: HashMap::new(),
             entity_kinds: HashMap::new(),
             silent_entities: HashSet::new(),
+            firework_sounds: FireworkSounds::default(),
             elytra_winds: Vec::new(),
             minecart_sounds: HashMap::new(),
             riding_minecart_sounds: Vec::new(),
@@ -3400,14 +3407,23 @@ fn run_ticks(
             for pos in game.non_living_store.take_end_rod() {
                 level.add_particle(&end_rod, pos, DVec3::ZERO);
             }
+            // `FireworkRocketEntity.tick`'s `FIREWORK` trail.
+            let firework = SimpleParticleType::new(Rc::clone(&core.particle_types.firework));
+            let random = level.get_random().clone();
+            for spark in game.non_living_store.take_firework_trail() {
+                let xd = next_gaussian_from(|| random.next_double()) * 0.05;
+                let zd = next_gaussian_from(|| random.next_double()) * 0.05;
+                level.add_particle(
+                    &firework,
+                    spark.position,
+                    DVec3::new(xd, -spark.velocity_y * 0.5, zd),
+                );
+            }
             // `ClientLevel.tick`'s explosion tracker, after the entities.
-            game.particle_store.tick_explosions(
-                &game.chunk_store,
-                game.block_registry.block_state_table(),
-                camera_pos,
-            );
+            game.level_runtime.tick_explosions(&mut level);
             if !game.deterministic {
                 core.tick_campfires(&mut level);
+                core.tick_potent_sulfur(&mut level, game.sky_state.game_time as i64);
                 core.animate_level(
                     &mut game.level_runtime,
                     &game.block_registry,
@@ -3415,12 +3431,26 @@ fn run_ticks(
                     &mut level,
                 );
             }
+            let entities = client_entities(game, gfx.renderer.is_first_person());
+            let mut level = level.with_entity_positions(&entities);
             core.particle_engine.tick(&mut level);
+        }
+        for sound in take_due_sounds(&game.firework_sounds) {
+            core.audio.play_world_sound(
+                &SoundRef::event(sound.event),
+                CATEGORY_AMBIENT,
+                sound.position.into(),
+                sound.volume,
+                sound.pitch,
+                fastrand::u64(..),
+            );
         }
         game.particle_store
             .tick(&game.chunk_store, game.block_registry.block_state_table());
         game.block_entity_anim.tick();
-        game.chunk_store.block_entities.tick_client();
+        game.chunk_store
+            .block_entities
+            .tick_client(game.sky_state.game_time as i64);
         tick_spawners(game, gfx.renderer.camera_render_position());
         crate::app::core::tick_moving_pistons(game);
         crate::app::core::play_movement_sounds(&core.audio, game);
@@ -5518,6 +5548,7 @@ pub fn update_game(
                     relax_state_one_amount: extras.relax_state_one_amount,
                     hop_elapsed_secs: extras.hop_elapsed_secs,
                     base_tint: extras.base_tint.unwrap_or(WHITE_TINT),
+                    body_translucent: false,
                     eat_anim: extras.eat_anim,
                     stand_anim: extras.stand_anim,
                     feeding_anim: extras.feeding_anim,
@@ -6258,6 +6289,8 @@ pub fn update_game(
                 &level_random,
                 engine_access.as_ref(),
             );
+            let entities = client_entities(game, gfx.renderer.is_first_person());
+            let level = level.with_entity_positions(&entities);
             core.particle_engine.extract(&level, &view)
         };
         gfx.renderer.render_world(
@@ -7068,6 +7101,19 @@ fn slot0_tints(shown: bool) -> [Option<[f32; 4]>; MAX_OVERLAYS] {
 /// (`overlay_tints`, `overlay_variants`).
 fn slot0_overlay(id: u32) -> ([Option<[f32; 4]>; MAX_OVERLAYS], [u32; MAX_OVERLAYS]) {
     (slot0_tints(id != 0), [id.saturating_sub(1), 0, 0, 0, 0])
+}
+
+/// The entities particles look up, with `Player.isScoping` seen through a
+/// first-person camera.
+pub(crate) fn client_entities(game: &GameState, first_person: bool) -> ClientEntities<'_> {
+    ClientEntities {
+        local: LocalPlayerState::new(&game.player, first_person && game.interaction.is_scoping()),
+        living: &game.entity_store,
+        non_living: &game.non_living_store,
+        items: &game.item_entity_store,
+        tracked: &game.entity_positions,
+        tab_list: &game.tab_list,
+    }
 }
 
 /// `EntityGetter.hasNearbyAlivePlayer`'s players.

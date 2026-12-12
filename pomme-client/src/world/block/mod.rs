@@ -29,7 +29,7 @@ use std::sync::OnceLock;
 
 pub use block_registry::{Block, BlockData};
 pub(crate) use block_state_table::BlockStateTable;
-pub(crate) use blocks::tick_campfires;
+pub(crate) use blocks::{tick_campfires, tick_potent_sulfur};
 pub(crate) use flow::fluid_flow;
 use glam::{DVec3, dvec3};
 use pomme_block::BlockState;
@@ -194,6 +194,11 @@ const FULL_WATER: Fluid = Fluid {
 impl Fluid {
     pub fn height(&self) -> f32 {
         self.amount as f32 / 9.0
+    }
+
+    /// Vanilla `FluidState.isSourceOfType`.
+    pub fn is_source_of(&self, kind: FluidKind) -> bool {
+        self.kind == kind && self.amount == 8 && !self.falling
     }
 }
 

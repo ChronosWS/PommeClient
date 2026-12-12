@@ -1,5 +1,4 @@
 //! Legacy item particles with their shared terrain-style initializer.
-//! The retained `ServerParticleKind` maps native network particle IDs.
 
 use glam::{DVec3, dvec3};
 
@@ -26,32 +25,14 @@ enum Kind {
     /// `TerrainParticle` / `BreakingItemParticle`: collision physics,
     /// world-lit, fixed sprite, opaque layer.
     Terrain,
-    /// `EndRodParticle` (a `SimpleAnimatedParticle`): no collision,
-    /// full-bright, 8-frame animation, fades after half-life, translucent
-    /// layer.
-    EndRod,
     /// `SmokeParticle` (a `BaseAshSmokeParticle`): collision physics,
     /// world-lit, an 8-frame animation by age, opaque layer, and a quad that
     /// grows over its first 1/32 of life.
     Smoke,
-    /// `HugeExplosionParticle`: no motion, full-bright, a 16-frame animation
-    /// by age, opaque layer.
-    Explosion,
-    /// `ExplodeParticle` (the `poof`): collision physics, world-lit, an
-    /// 8-frame animation by age, opaque layer, drifting up on its negative
-    /// gravity.
-    Poof,
     /// `FlameParticle` (a `RisingParticle`): no collision, a fixed sprite,
     /// a quad that shrinks over its life and block light that rises with it,
     /// opaque layer.
     Flame,
-}
-
-impl Kind {
-    /// Vanilla `SingleQuadParticle.getLayer`.
-    fn translucent(&self) -> bool {
-        matches!(self, Kind::EndRod)
-    }
 }
 
 pub struct Particle {
@@ -156,19 +137,6 @@ impl Particle {
         p
     }
 
-    /// Vanilla `EndRodParticle`: velocity taken verbatim from the spawn call
-    /// (the 3-arg `Particle` constructor adds no jitter), tiny gravity, no
-    /// collision, warm fade color.
-    fn end_rod(pos: DVec3, vel: DVec3, frames: &[AtlasRegion; 8]) -> Self {
-        let mut p = Self::base(Kind::EndRod, pos, vel);
-        p.size *= 0.75;
-        p.lifetime = 60 + fastrand::i32(0..12);
-        p.gravity = f64::from(0.0125f32);
-        p.friction = f64::from(0.91f32);
-        p.set_sprite(&frames[0]);
-        p
-    }
-
     /// Vanilla `SmokeParticle` as `SmokeParticle.Provider` makes it (scale
     /// 1, or 2.5 for `LargeSmokeParticle`): `BaseAshSmokeParticle` over the
     /// 7-argument `Particle`
@@ -185,36 +153,6 @@ impl Particle {
         p.lifetime =
             ((8.0 / (f64::from(fastrand::f32()) * 0.8 + 0.2) * f64::from(scale)) as i32).max(1);
         p.set_sprite(&frames[p.sprite_index(frames.len())]);
-        p
-    }
-
-    /// Vanilla `ExplodeParticle` as `ExplodeParticle.Provider` makes it: the
-    /// spawn velocity plus up to 0.05 of jitter per axis, a grey from 0.7 to 1,
-    /// gravity -0.1, friction 0.9 and a lifetime of `16 / (0.2..1.0) + 2`.
-    fn poof(pos: DVec3, velocity: DVec3, frames: &[AtlasRegion; 8]) -> Self {
-        let jitter = || f64::from((fastrand::f32() * 2.0 - 1.0) * 0.05);
-        let vel = velocity + DVec3::new(jitter(), jitter(), jitter());
-        let mut p = Self::base(Kind::Poof, pos, vel);
-        p.gravity = f64::from(-0.1f32);
-        p.friction = f64::from(0.9f32);
-        let grey = fastrand::f32() * 0.3 + 0.7;
-        p.color = [grey; 3];
-        p.size = 0.1 * (fastrand::f32() * fastrand::f32() * 6.0 + 1.0);
-        p.lifetime = (16.0 / (f64::from(fastrand::f32()) * 0.8 + 0.2)) as i32 + 2;
-        p.set_sprite(&frames[p.sprite_index(frames.len())]);
-        p
-    }
-
-    /// Vanilla `HugeExplosionParticle` as `HugeExplosionParticle.Provider`
-    /// makes it: `size` is the spawn call's x argument, which sets the quad
-    /// size to `2 * (1 - size * 0.5)`.
-    fn explosion(pos: DVec3, size: f64, frames: &[AtlasRegion; 16]) -> Self {
-        let mut p = Self::base(Kind::Explosion, pos, DVec3::ZERO);
-        p.lifetime = 6 + fastrand::i32(0..4);
-        let grey = fastrand::f32() * 0.6 + 0.4;
-        p.color = [grey; 3];
-        p.size = 2.0 * (1.0 - size as f32 * 0.5);
-        p.set_sprite(&frames[0]);
         p
     }
 
@@ -244,29 +182,22 @@ impl Particle {
                 let progress = (self.age as f32 + partial_tick) / self.lifetime as f32;
                 self.size * (1.0 - progress * progress * 0.5)
             }
-            Kind::Terrain | Kind::EndRod | Kind::Explosion | Kind::Poof => self.size,
+            Kind::Terrain => self.size,
         }
     }
 
     /// Vanilla `getLightCoords`, read each frame at the current position.
     fn light(&self, world: &WorldLight) -> LightLevels {
-        match self.kind {
-            // `Particle.getLightCoords`: sky light alone outside loaded chunks.
-            Kind::Terrain | Kind::Smoke | Kind::Poof | Kind::Flame => {
-                let at = self.pos.floor().as_ivec3();
-                let loaded = world
-                    .chunks
-                    .get_chunk(&ChunkPos::new(at.x.div_euclid(16), at.z.div_euclid(16)))
-                    .is_some();
-                if loaded {
-                    block_lighter::light_coords(world, at.to_array())
-                } else {
-                    LightLevels::new(15, 0)
-                }
-            }
-            // `SimpleAnimatedParticle`, and `HugeExplosionParticle`'s
-            // 15728880.
-            Kind::EndRod | Kind::Explosion => LightLevels::FULL_BRIGHT,
+        // `Particle.getLightCoords`: sky light alone outside loaded chunks.
+        let at = self.pos.floor().as_ivec3();
+        let loaded = world
+            .chunks
+            .get_chunk(&ChunkPos::new(at.x.div_euclid(16), at.z.div_euclid(16)))
+            .is_some();
+        if loaded {
+            block_lighter::light_coords(world, at.to_array())
+        } else {
+            LightLevels::new(15, 0)
         }
     }
 
@@ -320,16 +251,11 @@ impl Particle {
         self.age += 1;
         self.vel.y -= 0.04 * self.gravity;
         match self.kind {
-            Kind::Terrain | Kind::Smoke | Kind::Poof => {
-                self.move_with_collision(chunks, block_state_table)
-            }
-            // EndRodParticle.move() and FlameParticle.move() skip collision
-            // entirely.
-            Kind::EndRod | Kind::Flame => {
+            Kind::Terrain | Kind::Smoke => self.move_with_collision(chunks, block_state_table),
+            // `FlameParticle.move` skips collision entirely.
+            Kind::Flame => {
                 self.pos = self.box_pos.take().unwrap_or(self.pos) + self.vel;
             }
-            // `HugeExplosionParticle.tick` never moves.
-            Kind::Explosion => {}
         }
         if self.speed_up_when_y_blocked && self.pos.y == self.prev_pos.y {
             self.vel.x *= 1.1;
@@ -343,22 +269,8 @@ impl Particle {
         match self.kind {
             Kind::Terrain | Kind::Flame => {}
             // `BaseAshSmokeParticle.tick`: `setSpriteFromAge`.
-            Kind::Smoke | Kind::Poof => {
+            Kind::Smoke => {
                 self.set_sprite(&sprites.generic[self.sprite_index(sprites.generic.len())])
-            }
-            Kind::Explosion => {
-                self.set_sprite(&sprites.explosion[self.sprite_index(sprites.explosion.len())])
-            }
-            // SimpleAnimatedParticle.tick: advance the sprite frame, then
-            // after half-life fade alpha out and lerp toward the fade color.
-            Kind::EndRod => {
-                self.set_sprite(&sprites.end_rod[(self.age * 7 / self.lifetime) as usize]);
-                if self.age > self.lifetime / 2 {
-                    self.alpha = 1.0 - (self.age - self.lifetime / 2) as f32 / self.lifetime as f32;
-                    for (c, f) in self.color.iter_mut().zip(END_ROD_FADE) {
-                        *c += (f - *c) * 0.2;
-                    }
-                }
             }
         }
         true
@@ -399,23 +311,7 @@ impl Particle {
 /// The brightest smooth light coordinate of one channel.
 const SMOOTH_LIGHT_MAX: f32 = 240.0;
 
-/// `SimpleAnimatedParticle.setFadeColor(0xF2DEC9)` in `EndRodParticle`.
-const END_ROD_FADE: [f32; 3] = [242.0 / 255.0, 222.0 / 255.0, 201.0 / 255.0];
-
-/// Frame order from `assets/minecraft/particles/end_rod.json`: frame 0 is
-/// `glitter_7` and the animation walks toward `glitter_0`.
-pub const END_ROD_SPRITES: [&str; 8] = [
-    "particle/glitter_7",
-    "particle/glitter_6",
-    "particle/glitter_5",
-    "particle/glitter_4",
-    "particle/glitter_3",
-    "particle/glitter_2",
-    "particle/glitter_1",
-    "particle/glitter_0",
-];
-
-/// Frame order from `assets/minecraft/particles/smoke.json` and `poof.json`:
+/// Frame order from `assets/minecraft/particles/smoke.json`:
 /// frame 0 is `generic_7` and the animation walks toward `generic_0`.
 pub const GENERIC_SPRITES: [&str; 8] = [
     "particle/generic_7",
@@ -428,284 +324,37 @@ pub const GENERIC_SPRITES: [&str; 8] = [
     "particle/generic_0",
 ];
 
-/// Frame order from `assets/minecraft/particles/explosion.json`.
-pub const EXPLOSION_SPRITES: [&str; 16] = [
-    "particle/explosion_0",
-    "particle/explosion_1",
-    "particle/explosion_2",
-    "particle/explosion_3",
-    "particle/explosion_4",
-    "particle/explosion_5",
-    "particle/explosion_6",
-    "particle/explosion_7",
-    "particle/explosion_8",
-    "particle/explosion_9",
-    "particle/explosion_10",
-    "particle/explosion_11",
-    "particle/explosion_12",
-    "particle/explosion_13",
-    "particle/explosion_14",
-    "particle/explosion_15",
-];
-
 /// `assets/minecraft/particles/flame.json`'s only texture.
 pub const FLAME_SPRITE: &str = "particle/flame";
 
 /// Every sprite a particle animation samples, for the atlas to pack: a set
 /// missing here draws as nothing.
 pub fn atlas_sprites<'a>() -> impl Iterator<Item = &'a str> {
-    [
-        END_ROD_SPRITES.as_slice(),
-        &GENERIC_SPRITES,
-        &EXPLOSION_SPRITES,
-        &[FLAME_SPRITE],
-    ]
-    .into_iter()
-    .flatten()
-    .copied()
+    [GENERIC_SPRITES.as_slice(), &[FLAME_SPRITE]]
+        .into_iter()
+        .flatten()
+        .copied()
 }
 
 /// The frames of each sprite set the particle kinds sample.
 #[derive(Clone, Copy)]
 struct ParticleSprites {
-    end_rod: [AtlasRegion; 8],
-    /// `smoke` and `poof`.
     generic: [AtlasRegion; 8],
-    explosion: [AtlasRegion; 16],
     flame: AtlasRegion,
-}
-
-/// Vanilla `WeightedRandom.getTotalWeight`.
-fn total_weight<T>(items: &[T], weight: impl Fn(&T) -> i32) -> i64 {
-    items.iter().map(|item| i64::from(weight(item))).sum()
-}
-
-/// Vanilla `WeightedRandom.getRandomItem`: an item picked with a chance
-/// proportional to its weight out of `total`, `None` when that is nothing.
-fn weighted_pick<T>(items: &[T], total: i64, weight: impl Fn(&T) -> i32) -> Option<&T> {
-    if total <= 0 {
-        return None;
-    }
-    let mut pick = fastrand::i64(0..total);
-    items.iter().find(|item| {
-        pick -= i64::from(weight(item));
-        pick < 0
-    })
-}
-
-/// `ClientExplosionTracker.MAX_PARTICLES_PER_TICK`.
-const MAX_EXPLOSION_PARTICLES_PER_TICK: i64 = 512;
-
-/// One entry of a `ClientboundExplodePacket`'s block particles, an
-/// `ExplosionParticleInfo` with its weight. `kind` is `None` for a particle
-/// pomme draws nothing for.
-#[derive(Clone, Debug)]
-pub struct ExplosionBlockParticle {
-    pub kind: Option<ServerParticleKind>,
-    pub scaling: f32,
-    pub speed: f32,
-    pub weight: i32,
-}
-
-/// `ClientExplosionTracker.ExplosionInfo`.
-#[derive(Clone, Debug)]
-pub struct TrackedExplosion {
-    pub center: DVec3,
-    pub radius: f32,
-    pub block_count: i32,
-    pub particles: Vec<ExplosionBlockParticle>,
-}
-
-impl TrackedExplosion {
-    /// Vanilla `ClientExplosionTracker.addParticle`: a point in the blast
-    /// sphere, uniform by volume, that must be in air; the particle is one of
-    /// the weighted list, placed `scaling` of the way out and flying outward
-    /// faster the nearer the center it started. `None` when the point isn't
-    /// air or the weights add up to nothing.
-    fn roll_particle(
-        &self,
-        is_air: impl FnOnce(DVec3) -> bool,
-    ) -> Option<(Option<ServerParticleKind>, DVec3, DVec3)> {
-        let unit = || f64::from(fastrand::f32() * 2.0 - 1.0);
-        let dir = DVec3::new(unit(), unit(), unit()).normalize_or_zero();
-        let dist = (f64::from(fastrand::f32()).cbrt() as f32) * self.radius;
-        let offset = dir * f64::from(dist);
-        if !is_air(self.center + offset) {
-            return None;
-        }
-        let speed = 0.5 / (dist / self.radius + 0.1) * fastrand::f32() * fastrand::f32() + 0.3;
-        let weight = |p: &ExplosionBlockParticle| p.weight;
-        let info = weighted_pick(
-            &self.particles,
-            total_weight(&self.particles, weight),
-            weight,
-        )?;
-        Some((
-            info.kind,
-            self.center + offset * f64::from(info.scaling),
-            dir * f64::from(speed * info.speed),
-        ))
-    }
-}
-
-/// Vanilla `HugeExplosionSeedParticle`: draws nothing, and for its 8 ticks
-/// scatters 6 explosion particles a tick across a 4-block spread.
-struct ExplosionEmitter {
-    pos: DVec3,
-    age: i32,
-}
-
-impl ExplosionEmitter {
-    const LIFETIME: i32 = 8;
-
-    /// One tick: hands each of the 6 spawns' position and size to `spawn`.
-    /// False once the emitter is spent.
-    fn tick(&mut self, mut spawn: impl FnMut(DVec3, f64)) -> bool {
-        let size = f64::from(self.age as f32 / Self::LIFETIME as f32);
-        for _ in 0..6 {
-            let offset = || (fastrand::f64() - fastrand::f64()) * 4.0;
-            spawn(self.pos + DVec3::new(offset(), offset(), offset()), size);
-        }
-        self.age += 1;
-        self.age != Self::LIFETIME
-    }
 }
 
 /// `LargeSmokeParticle`'s scale over `SmokeParticle.Provider`'s.
 const LARGE_SMOKE_SCALE: f32 = 2.5;
 
-/// Server-sent particle types pomme implements. `from_id` returning `None`
-/// drops the packet in the network handler, before the event channel.
+/// Particle kinds the legacy store draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ServerParticleKind {
-    EndRod,
     /// `ParticleTypes.SMOKE`.
     Smoke,
     /// `ParticleTypes.LARGE_SMOKE`.
     LargeSmoke,
     /// `ParticleTypes.FLAME`.
     Flame,
-    /// `ParticleTypes.EXPLOSION`: its x speed is the particle's size.
-    Explosion,
-    /// `ParticleTypes.EXPLOSION_EMITTER`.
-    ExplosionEmitter,
-    Heart,
-    AngryVillager,
-    Note,
-    SweepAttack,
-    Crit,
-    EnchantedHit,
-    DamageIndicator,
-    TotemOfUndying,
-    SquidInk,
-    GlowSquidInk,
-    SonicBoom,
-    Snowflake,
-    Soul,
-    SculkSoul,
-    Gust,
-    SmallGust,
-    GustEmitterLarge,
-    GustEmitterSmall,
-    Poof,
-    Rain,
-    Ash,
-    WhiteAsh,
-    Spit,
-    BubblePop,
-    CrimsonSpore,
-    WarpedSpore,
-    Dolphin,
-    Glow,
-    Firefly,
-    Nautilus,
-    VaultConnection,
-    OminousSpawning,
-    DrippingDripstoneLava,
-    DrippingDripstoneWater,
-    FallingDripstoneLava,
-    FallingDripstoneWater,
-    FallingNectar,
-    PauseMobGrowth,
-    ResetMobGrowth,
-    DustPlume,
-    CherryLeaves,
-    PaleOakLeaves,
-    Firework,
-    SculkChargePop,
-    Fishing,
-    NoxiousGas,
-    TrialSpawnerDetection,
-    TrialSpawnerDetectionOminous,
-}
-
-impl ServerParticleKind {
-    /// Maps a native particle registry id (ordered `particle_type` array in
-    /// `pomme-protocol/src/data/registries-26.3.json`; ids shift between
-    /// versions).
-    pub fn from_id(id: u32) -> Option<Self> {
-        match id {
-            65 => Some(Self::LargeSmoke),
-            39 => Some(Self::Flame),
-            72 => Some(Self::Smoke),
-            27 => Some(Self::EndRod),
-            29 => Some(Self::ExplosionEmitter),
-            30 => Some(Self::Explosion),
-            0 => Some(Self::AngryVillager),
-            55 => Some(Self::Heart),
-            68 => Some(Self::Note),
-            77 => Some(Self::SweepAttack),
-            13 => Some(Self::Crit),
-            25 => Some(Self::EnchantedHit),
-            14 => Some(Self::DamageIndicator),
-            78 => Some(Self::TotemOfUndying),
-            76 => Some(Self::SquidInk),
-            109 => Some(Self::GlowSquidInk),
-            35 => Some(Self::SonicBoom),
-            104 => Some(Self::Snowflake),
-            51 => Some(Self::Soul),
-            47 => Some(Self::SculkSoul),
-            31 => Some(Self::Gust),
-            32 => Some(Self::SmallGust),
-            33 => Some(Self::GustEmitterLarge),
-            34 => Some(Self::GustEmitterSmall),
-            69 => Some(Self::Poof),
-            71 => Some(Self::Rain),
-            94 => Some(Self::Ash),
-            102 => Some(Self::WhiteAsh),
-            75 => Some(Self::Spit),
-            82 => Some(Self::BubblePop),
-            95 => Some(Self::CrimsonSpore),
-            96 => Some(Self::WarpedSpore),
-            86 => Some(Self::Dolphin),
-            110 => Some(Self::Glow),
-            126 => Some(Self::Firefly),
-            85 => Some(Self::Nautilus),
-            120 => Some(Self::VaultConnection),
-            122 => Some(Self::OminousSpawning),
-            105 => Some(Self::DrippingDripstoneLava),
-            107 => Some(Self::DrippingDripstoneWater),
-            106 => Some(Self::FallingDripstoneLava),
-            108 => Some(Self::FallingDripstoneWater),
-            92 => Some(Self::FallingNectar),
-            60 => Some(Self::PauseMobGrowth),
-            61 => Some(Self::ResetMobGrowth),
-            117 => Some(Self::DustPlume),
-            5 => Some(Self::NoxiousGas),
-            41 => Some(Self::CherryLeaves),
-            42 => Some(Self::PaleOakLeaves),
-            37 => Some(Self::Firework),
-            49 => Some(Self::SculkChargePop),
-            38 => Some(Self::Fishing),
-            118 => Some(Self::TrialSpawnerDetection),
-            119 => Some(Self::TrialSpawnerDetectionOminous),
-            _ => None,
-        }
-    }
-    /// Vanilla `ParticleType.getOverrideLimiter` for legacy store providers.
-    fn legacy_override_limiter(self) -> bool {
-        matches!(self, Self::Poof | Self::Explosion | Self::ExplosionEmitter)
-    }
 }
 
 /// The sprite an item particle of `kind` draws.
@@ -738,19 +387,12 @@ pub struct ParticleStore {
     pending: Vec<Particle>,
     uv_map: AtlasUVMap,
     sprites: ParticleSprites,
-    emitters: Vec<ExplosionEmitter>,
-    /// Emitters spawned this tick, which first tick on the next, like
-    /// [`Self::pending`].
-    pending_emitters: Vec<ExplosionEmitter>,
-    explosions: Vec<TrackedExplosion>,
 }
 
 impl ParticleStore {
     pub fn new(uv_map: AtlasUVMap) -> Self {
         let sprites = ParticleSprites {
-            end_rod: END_ROD_SPRITES.map(|k| uv_map.get_region(k)),
             generic: GENERIC_SPRITES.map(|k| uv_map.get_region(k)),
-            explosion: EXPLOSION_SPRITES.map(|k| uv_map.get_region(k)),
             flame: uv_map.get_region(FLAME_SPRITE),
         };
         Self {
@@ -758,9 +400,6 @@ impl ParticleStore {
             pending: Vec::new(),
             uv_map,
             sprites,
-            emitters: Vec::new(),
-            pending_emitters: Vec::new(),
-            explosions: Vec::new(),
         }
     }
 
@@ -893,35 +532,6 @@ impl ParticleStore {
         }
     }
 
-    /// Vanilla `ClientPacketListener.handleParticleEvent`: count 0 is a
-    /// single directional particle (velocity = dist * max_speed), otherwise a
-    /// gaussian scatter of `count` particles around the position.
-    #[allow(clippy::too_many_arguments)]
-    pub fn add_particles_from_packet(
-        &mut self,
-        kind: ServerParticleKind,
-        override_limiter: bool,
-        pos: DVec3,
-        dist: DVec3,
-        max_speed: f64,
-        count: u32,
-        camera_pos: DVec3,
-    ) {
-        if count == 0 {
-            self.add_server_particle(kind, override_limiter, pos, dist * max_speed, camera_pos);
-            return;
-        }
-        for _ in 0..count {
-            let scatter = dvec3(
-                next_gaussian() * dist.x,
-                next_gaussian() * dist.y,
-                next_gaussian() * dist.z,
-            );
-            let vel = dvec3(next_gaussian(), next_gaussian(), next_gaussian()) * max_speed;
-            self.add_server_particle(kind, override_limiter, pos + scatter, vel, camera_pos);
-        }
-    }
-
     /// `BaseSpawner.clientTick`'s and `LevelEventHandler` case 2004's pair of
     /// smoke and flame at `pos`.
     pub fn add_spawner_particles(&mut self, pos: DVec3, camera_pos: DVec3) {
@@ -941,16 +551,10 @@ impl ParticleStore {
         vel: DVec3,
         camera_pos: DVec3,
     ) {
-        if !(override_limiter || kind.legacy_override_limiter())
-            && beyond_particle_range(camera_pos, pos)
-        {
+        if !override_limiter && beyond_particle_range(camera_pos, pos) {
             return;
         }
         match kind {
-            ServerParticleKind::EndRod => {
-                self.push(Particle::end_rod(pos, vel, &self.sprites.end_rod))
-            }
-            ServerParticleKind::Poof => self.push(Particle::poof(pos, vel, &self.sprites.generic)),
             ServerParticleKind::Smoke => {
                 self.push(Particle::smoke(pos, vel, &self.sprites.generic, 1.0))
             }
@@ -961,14 +565,6 @@ impl ParticleStore {
                 LARGE_SMOKE_SCALE,
             )),
             ServerParticleKind::Flame => self.push(Particle::flame(pos, vel, &self.sprites.flame)),
-            ServerParticleKind::Explosion => {
-                self.push(Particle::explosion(pos, vel.x, &self.sprites.explosion))
-            }
-            ServerParticleKind::ExplosionEmitter => {
-                self.pending_emitters.push(ExplosionEmitter { pos, age: 0 })
-            }
-            // The legacy store has no provider for canonical-only kinds.
-            _ => {}
         }
     }
 
@@ -991,65 +587,13 @@ impl ParticleStore {
     pub fn clear(&mut self) {
         self.particles.clear();
         self.pending.clear();
-        self.emitters.clear();
-        self.pending_emitters.clear();
-        self.explosions.clear();
     }
 
     pub fn tick(&mut self, chunks: &ChunkStore, block_state_table: BlockStateTable) {
         let sprites = &self.sprites;
         self.particles
             .retain_mut(|p| p.tick(chunks, block_state_table, sprites));
-        self.tick_emitters();
         self.particles.append(&mut self.pending);
-        self.emitters.append(&mut self.pending_emitters);
-    }
-
-    /// Vanilla `ClientExplosionTracker.track`: an explosion whose block
-    /// particles [`Self::tick_explosions`] spawns on the next tick.
-    pub fn track_explosion(&mut self, explosion: TrackedExplosion) {
-        if !explosion.particles.is_empty() {
-            self.explosions.push(explosion);
-        }
-    }
-
-    /// Vanilla `ClientExplosionTracker.tick`: one block particle per block
-    /// the tracked explosions destroyed, at most 512 a tick, each from an
-    /// explosion picked by its block count.
-    pub fn tick_explosions(
-        &mut self,
-        chunks: &ChunkStore,
-        block_state_table: BlockStateTable,
-        camera_pos: DVec3,
-    ) {
-        let explosions = std::mem::take(&mut self.explosions);
-        let block_count = |e: &TrackedExplosion| e.block_count;
-        let total = total_weight(&explosions, block_count);
-        for _ in 0..total.min(MAX_EXPLOSION_PARTICLES_PER_TICK) {
-            let Some(explosion) = weighted_pick(&explosions, total, block_count) else {
-                continue;
-            };
-            let is_air = |at: DVec3| {
-                let at = at.floor().as_ivec3();
-                let state = chunks.get_block_state(at.x, at.y, at.z);
-                block_state_table.block_state_data(state).is_air()
-            };
-            if let Some((Some(kind), pos, vel)) = explosion.roll_particle(is_air) {
-                self.add_server_particle(kind, false, pos, vel, camera_pos);
-            }
-        }
-    }
-
-    /// Vanilla `HugeExplosionSeedParticle.tick`: 6 explosion particles a
-    /// tick, each at a triangular-distributed offset of up to 4 blocks per
-    /// axis, sized by how far through its life the emitter is.
-    fn tick_emitters(&mut self) {
-        let frames = self.sprites.explosion;
-        let mut emitters = std::mem::take(&mut self.emitters);
-        emitters.retain_mut(|emitter| {
-            emitter.tick(|pos, size| self.push(Particle::explosion(pos, size, &frames)))
-        });
-        self.emitters = emitters;
     }
 
     /// Quad positions are anchor-relative, subtracted in f64 (see
@@ -1079,7 +623,7 @@ impl ParticleStore {
                         (p.alpha * 255.0).round() as u8,
                     ]),
                     light: p.light_lane(world, partial_tick),
-                    translucent: p.kind.translucent(),
+                    translucent: false,
                 }
             })
             .collect()
@@ -1091,17 +635,9 @@ fn beyond_particle_range(camera_pos: DVec3, pos: DVec3) -> bool {
     camera_pos.distance_squared(pos) > 1024.0
 }
 
-/// `java.util.Random.nextGaussian` (Marsaglia polar method), minus the
-/// second-sample cache.
+/// `java.util.Random.nextGaussian` from the global stream.
 pub(crate) fn next_gaussian() -> f64 {
-    loop {
-        let v1 = 2.0 * fastrand::f64() - 1.0;
-        let v2 = 2.0 * fastrand::f64() - 1.0;
-        let s = v1 * v1 + v2 * v2;
-        if s < 1.0 && s != 0.0 {
-            return v1 * (-2.0 * s.ln() / s).sqrt();
-        }
-    }
+    crate::util::next_gaussian_from(fastrand::f64)
 }
 
 /// The velocity vanilla throws item crumbs with: a small random push up and
@@ -1163,10 +699,6 @@ mod tests {
         assert_eq!(terrain.light(&world), LightLevels::new(15, 0));
         let smoke = Particle::smoke(DVec3::new(0.5, 64.0, 0.5), DVec3::ZERO, &[region; 8], 1.0);
         assert_eq!(smoke.light(&world), LightLevels::new(15, 0));
-        let poof = Particle::poof(DVec3::new(0.5, 64.0, 0.5), DVec3::ZERO, &[region; 8]);
-        assert_eq!(poof.light(&world), LightLevels::new(15, 0));
-        let explosion = Particle::explosion(DVec3::ZERO, 1.0, &[region; 16]);
-        assert_eq!(explosion.light(&world), LightLevels::FULL_BRIGHT);
         let types = ParticleTypes::new().unwrap();
         let mut resources = MappedParticleResources::new();
         register_builtin_providers(&types, &mut resources);
@@ -1257,9 +789,7 @@ mod tests {
 
     fn sprites() -> ParticleSprites {
         ParticleSprites {
-            end_rod: numbered_frames(),
             generic: numbered_frames(),
-            explosion: numbered_frames(),
             flame: AtlasRegion::UNIT,
         }
     }
@@ -1295,166 +825,6 @@ mod tests {
         assert_eq!(flame.pos, start + vel);
     }
 
-    /// `HugeExplosionParticle`'s constructor: a lifetime of 6 to 9, a grey
-    /// from 0.4 to 1, and a quad of `2 * (1 - size * 0.5)`.
-    #[test]
-    fn explosion_takes_the_huge_explosion_constructor_values() {
-        for _ in 0..200 {
-            let p = Particle::explosion(DVec3::ZERO, 1.0, &numbered_frames());
-            assert!((6..=9).contains(&p.lifetime));
-            assert!((0.4..=1.0).contains(&p.color[0]));
-            assert_eq!(p.color[0], p.color[2]);
-            assert_eq!(p.size, 1.0);
-        }
-        assert_eq!(
-            Particle::explosion(DVec3::ZERO, 0.0, &numbered_frames()).size,
-            2.0
-        );
-        assert_eq!(
-            Particle::explosion(DVec3::ZERO, 0.5, &numbered_frames()).size,
-            1.5
-        );
-    }
-
-    #[test]
-    fn explosion_stays_put_and_walks_its_sixteen_frames() {
-        let chunks = ChunkStore::new(8);
-        let sprites = sprites();
-        let mut p = Particle::explosion(dvec3(1.0, 2.0, 3.0), 1.0, &sprites.explosion);
-        p.lifetime = 8;
-        let mut seen = Vec::new();
-        while p.tick(&chunks, BlockStateTable::native(), &sprites) {
-            seen.push(p.u0);
-            assert_eq!(p.pos, dvec3(1.0, 2.0, 3.0));
-        }
-        // `SpriteSet.get`: `age * 15 / 8` for ages 1 to 8.
-        assert_eq!(seen, [1.0, 3.0, 5.0, 7.0, 9.0, 11.0, 13.0, 15.0]);
-        assert!(!p.kind.translucent());
-    }
-
-    /// `HugeExplosionSeedParticle`: 6 particles a tick for 8 ticks, sized by
-    /// `age / 8`, within 4 blocks of the center on each axis.
-    #[test]
-    fn explosion_emitter_scatters_six_a_tick_for_eight_ticks() {
-        let mut emitter = ExplosionEmitter {
-            pos: dvec3(10.0, 20.0, 30.0),
-            age: 0,
-        };
-        for tick in 0..8 {
-            let mut spawned = Vec::new();
-            let alive = emitter.tick(|pos, size| spawned.push((pos, size)));
-            assert_eq!(alive, tick < 7);
-            assert_eq!(spawned.len(), 6);
-            for (pos, size) in spawned {
-                assert_eq!(size, f64::from(tick as f32 / 8.0));
-                assert!((pos - emitter.pos).abs().max_element() <= 4.0);
-            }
-        }
-    }
-
-    /// `ExplodeParticle`'s constructor: a grey from 0.7 to 1, a quad up to
-    /// 0.7 wide, a lifetime of 18 to 82, the -0.1 gravity and 0.9 friction,
-    /// and the spawn velocity plus at most 0.05 of jitter an axis.
-    #[test]
-    fn poof_takes_the_explode_constructor_values() {
-        let given = dvec3(0.5, -0.25, 1.0);
-        for _ in 0..200 {
-            let p = Particle::poof(DVec3::ZERO, given, &numbered_frames());
-            assert!((0.7..=1.0).contains(&p.color[0]));
-            assert!((0.1..=0.7).contains(&p.size), "{}", p.size);
-            assert!((18..=82).contains(&p.lifetime), "{}", p.lifetime);
-            assert_eq!(p.gravity, f64::from(-0.1f32));
-            assert_eq!(p.friction, f64::from(0.9f32));
-            assert!((p.vel - given).abs().max_element() <= 0.05 + 1e-6);
-            assert!(!p.kind.translucent());
-        }
-    }
-
-    fn block_particles(weights: &[i32]) -> TrackedExplosion {
-        TrackedExplosion {
-            center: dvec3(10.0, 64.0, -10.0),
-            radius: 4.0,
-            block_count: 100,
-            particles: weights
-                .iter()
-                .map(|&weight| ExplosionBlockParticle {
-                    kind: Some(ServerParticleKind::Smoke),
-                    scaling: 0.5,
-                    speed: 2.0,
-                    weight,
-                })
-                .collect(),
-        }
-    }
-
-    /// `ClientExplosionTracker.addParticle`: inside the sphere (scaled), flying
-    /// outward at `(0.5 / (d / r + 0.1) * a * b + 0.3) * speed`, never from a
-    /// point that isn't air.
-    #[test]
-    fn block_particles_start_in_the_blast_and_fly_outward() {
-        let explosion = block_particles(&[1]);
-        for _ in 0..500 {
-            assert!(explosion.roll_particle(|_| false).is_none());
-            let (kind, pos, vel) = explosion.roll_particle(|_| true).unwrap();
-            assert!(matches!(kind, Some(ServerParticleKind::Smoke)));
-            let out = pos - explosion.center;
-            assert!(out.length() <= 4.0 * 0.5 + 1e-5, "{}", out.length());
-            assert!((0.3 * 2.0 - 1e-5..=5.3 * 2.0 + 1e-5).contains(&vel.length()));
-            // Outward: along the offset (unless it rounded to nothing).
-            if out.length() > 1e-6 {
-                assert!(out.normalize().dot(vel.normalize()) > 0.999);
-            }
-        }
-    }
-
-    /// `WeightedList.getRandomOrThrow` by weight: a zero-weight entry is
-    /// never picked, and no weight at all picks nothing.
-    #[test]
-    fn block_particles_pick_by_weight() {
-        let mut explosion = block_particles(&[0, 1]);
-        explosion.particles[0].kind = Some(ServerParticleKind::Poof);
-        for _ in 0..200 {
-            let (kind, ..) = explosion.roll_particle(|_| true).unwrap();
-            assert!(matches!(kind, Some(ServerParticleKind::Smoke)));
-        }
-        assert!(block_particles(&[0, 0]).roll_particle(|_| true).is_none());
-    }
-
-    /// A zero-radius blast gives its particle a NaN velocity, as vanilla's
-    /// does, and ticks through its life without panicking.
-    #[test]
-    fn zero_radius_block_particle_ticks_out() {
-        let mut explosion = block_particles(&[1]);
-        explosion.radius = 0.0;
-        let (_, pos, vel) = explosion.roll_particle(|_| true).unwrap();
-        assert!(vel.is_nan());
-        let sprites = sprites();
-        let mut p = Particle::smoke(pos, vel, &sprites.generic, 1.0);
-        let chunks = ChunkStore::with_origin_chunk();
-        while p.tick(&chunks, BlockStateTable::native(), &sprites) {}
-    }
-
-    /// `ParticleTypes`' registration order names the ids the server sends.
-    #[test]
-    fn the_server_particle_ids_name_their_kinds() {
-        use pomme_protocol::registries::{ClientRegistry, RegistryTable};
-        let named = |name: &str| {
-            RegistryTable::native()
-                .id_of(ClientRegistry::ParticleType, name)
-                .and_then(ServerParticleKind::from_id)
-        };
-        assert_eq!(named("large_smoke"), Some(ServerParticleKind::LargeSmoke));
-        assert_eq!(named("smoke"), Some(ServerParticleKind::Smoke));
-        assert_eq!(named("flame"), Some(ServerParticleKind::Flame));
-        assert_eq!(named("end_rod"), Some(ServerParticleKind::EndRod));
-        assert_eq!(named("poof"), Some(ServerParticleKind::Poof));
-        assert_eq!(named("explosion"), Some(ServerParticleKind::Explosion));
-        assert_eq!(
-            named("explosion_emitter"),
-            Some(ServerParticleKind::ExplosionEmitter)
-        );
-    }
-
     /// `LargeSmokeParticle`: the smoke at 2.5 times the size, living as
     /// much longer.
     #[test]
@@ -1485,7 +855,7 @@ mod tests {
             assert_eq!(p.gravity, f64::from(-0.1f32));
             assert_eq!(p.friction, f64::from(0.96f32));
             assert!(p.speed_up_when_y_blocked);
-            assert!(matches!(p.kind, Kind::Smoke) && !p.kind.translucent());
+            assert!(matches!(p.kind, Kind::Smoke));
             // The 7-argument constructor's jitter, scaled to 10%.
             // speed is at most (1 + 1 + 1) * 0.15, shrunk by the 0.4 factor.
             let reach = 0.45 * 0.4 * 0.1;

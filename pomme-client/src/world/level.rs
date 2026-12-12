@@ -11,6 +11,7 @@ use super::block::block_registry::BlockRegistry;
 use super::block::particle_appearance::BlockParticleAppearance;
 use super::block::{BlockStateTable, BlockTags, FluidKind, model};
 use super::chunk::ChunkStore;
+use super::explosion_tracker::{BlockParticleOptions, ClientExplosionTracker, ExplosionInfo};
 use crate::particles::particle_engine_access::ParticleEngineAccess;
 use crate::particles::render::ParticleLight;
 use crate::particles::types::{ParticleOptions, SimpleParticleType};
@@ -32,6 +33,31 @@ pub(crate) enum ParticleStatus {
     Minimal,
 }
 
+/// `SpellParticle.isCloseToScopingPlayer`'s squared range.
+const SCOPING_PLAYER_RANGE_SQR: f64 = 9.0;
+
+/// A `Player` as `PlayerCloudParticle.tick` reads it: `getY` and
+/// `getDeltaMovement().y`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NearbyPlayer {
+    pub y: f64,
+    pub delta_movement_y: f64,
+}
+
+/// What particles read of the level's entities: `Level.getEntity(id)`'s
+/// `position()`, `getNearestPlayer` and the local player's scoping.
+pub(crate) trait EntityPositions {
+    fn entity_position(&self, id: i32) -> Option<DVec3>;
+
+    /// `EntityGetter.getNearestPlayer(x, y, z, range, false)`: the nearest
+    /// non-spectator player strictly within `range`.
+    fn nearest_player(&self, position: DVec3, range: f64) -> Option<NearbyPlayer>;
+
+    /// The local player's eye position while a first-person camera looks
+    /// through its spyglass (`isScoping`).
+    fn scoping_eye_position(&self) -> Option<DVec3>;
+}
+
 /// Scoped world queries and callbacks; never retains a chunk snapshot.
 /// Camera, particle status, the persistent level random stream and the
 /// canonical particle engine's creation services are required at construction.
@@ -43,6 +69,7 @@ pub struct LevelContext<'a> {
     pub(crate) particle_status: ParticleStatus,
     pub(crate) random: &'a RandomSource,
     pub(crate) particle_access: &'a dyn ParticleEngineAccess,
+    entity_positions: Option<&'a dyn EntityPositions>,
 }
 
 impl<'a> LevelContext<'a> {
@@ -63,6 +90,7 @@ impl<'a> LevelContext<'a> {
             particle_status,
             random,
             particle_access,
+            entity_positions: None,
         }
     }
 
@@ -222,13 +250,7 @@ impl<'a> LevelContext<'a> {
         let sprite = appearance.sprite(state);
         let tint = appearance.tint(state, pos, self.chunks());
         let mut particle = TerrainParticle::new(spawn, DVec3::ZERO, sprite, tint);
-        let velocity = particle.get_velocity();
-        let power = f64::from(0.2_f32);
-        particle.set_velocity(DVec3::new(
-            velocity.x * power,
-            (velocity.y - r) * power + r,
-            velocity.z * power,
-        ));
+        particle.set_power(0.2);
         particle.scale(0.6_f32);
         let particle: ParticleRef = Rc::new(RefCell::new(particle));
         self.particle_engine().add(particle);
@@ -243,6 +265,29 @@ impl<'a> LevelContext<'a> {
     /// this context mutably to the engine after this getter returns.
     pub(crate) fn particle_engine(&self) -> &'a dyn ParticleEngineAccess {
         self.particle_access
+    }
+
+    /// Without a lookup, no entity resolves, as before the entity exists.
+    pub(crate) fn with_entity_positions(mut self, entities: &'a dyn EntityPositions) -> Self {
+        self.entity_positions = Some(entities);
+        self
+    }
+
+    /// `Level.getEntity(id)` then `Entity.position`.
+    pub(crate) fn get_entity_position(&self, id: i32) -> Option<DVec3> {
+        self.entity_positions?.entity_position(id)
+    }
+
+    /// `ClientLevel.getNearestPlayer(x, y, z, range, false)`.
+    pub(crate) fn get_nearest_player(&self, position: DVec3, range: f64) -> Option<NearbyPlayer> {
+        self.entity_positions?.nearest_player(position, range)
+    }
+
+    /// `SpellParticle.isCloseToScopingPlayer`.
+    pub(crate) fn is_close_to_scoping_player(&self, position: DVec3) -> bool {
+        self.entity_positions
+            .and_then(|entities| entities.scoping_eye_position())
+            .is_some_and(|eye| is_within_scoping_range(eye, position))
     }
 
     /// The shared level stream, not engine creation randomness.
@@ -395,13 +440,25 @@ impl<'a> LevelContext<'a> {
 pub struct LevelRuntime {
     // Preserve vanilla's distribution and draw order, not its seeded sequence.
     random: RandomSource,
+    explosion_tracker: ClientExplosionTracker,
 }
 
 impl LevelRuntime {
     pub(crate) fn new() -> Self {
         Self {
             random: RandomSource::new(),
+            explosion_tracker: ClientExplosionTracker::default(),
         }
+    }
+
+    /// `ClientLevel.trackExplosionEffects`.
+    pub(crate) fn track_explosion(&mut self, explosion: ExplosionInfo<BlockParticleOptions>) {
+        self.explosion_tracker.track(explosion);
+    }
+
+    /// `ClientLevel.tick`'s `explosionTracker.tick`.
+    pub(crate) fn tick_explosions(&mut self, level: &mut LevelContext<'_>) {
+        self.explosion_tracker.tick(level);
     }
 
     pub(crate) fn get_random(&self) -> &RandomSource {
@@ -580,9 +637,26 @@ fn sample_animation_blocks(
     }
 }
 
+fn is_within_scoping_range(eye: DVec3, position: DVec3) -> bool {
+    eye.distance_squared(position) <= SCOPING_PLAYER_RANGE_SQR
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoping_range_is_three_blocks_inclusive() {
+        let eye = DVec3::new(1.0, 2.0, 3.0);
+        assert!(is_within_scoping_range(
+            eye,
+            eye + DVec3::new(3.0, 0.0, 0.0)
+        ));
+        assert!(!is_within_scoping_range(
+            eye,
+            eye + DVec3::new(3.0, 0.01, 0.0)
+        ));
+    }
 
     #[test]
     fn samples_follow_vanilla_draw_order() {

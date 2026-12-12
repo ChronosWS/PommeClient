@@ -14,6 +14,7 @@ use super::super::render::{
 };
 use super::super::resources::particle_resources::{ParticleDispatchError, ParticleResources};
 use super::super::types::{ParticleLimit, ParticleOptions};
+use super::elder_guardian_particle_group::ElderGuardianParticleGroup;
 use super::no_render_particle_group::NoRenderParticleGroup;
 use super::particle_group::ParticleGroup;
 use super::quad_particle_group::QuadParticleGroup;
@@ -122,8 +123,8 @@ impl<R: ParticleResources> ParticleEngineAccess for ParticleEngineShared<R> {
                     instance.as_single_quad().is_some(),
                     "SingleQuads particle must provide its SingleQuadParticle bridge"
                 ),
-                ParticleRenderType::NoRender => {}
-                ParticleRenderType::ItemPickup | ParticleRenderType::ElderGuardians => {
+                ParticleRenderType::NoRender | ParticleRenderType::ElderGuardians => {}
+                ParticleRenderType::ItemPickup => {
                     panic!(
                         "unsupported particle group {render_type:?}: entity/model state is not implemented"
                     );
@@ -166,9 +167,10 @@ type ActiveGroup = Box<dyn ParticleGroup<RenderState = Vec<QuadParticleRenderSta
 /// callbacks receive that same context, without changing its engine
 /// association.
 ///
-/// CPU engine supporting SingleQuads and NoRender only. Special entity/model
-/// groups fail at add, before reserving quota. AppCore owns the canonical
-/// client-lifetime engine; rendering and tracking emitters remain deferred.
+/// CPU engine supporting SingleQuads, NoRender and ElderGuardians. The item
+/// pickup group fails at add, before reserving quota. AppCore owns the
+/// canonical client-lifetime engine; rendering and tracking emitters remain
+/// deferred.
 ///
 /// Contexts are caller-scoped, not stored levels. After reset, callers must not
 /// requeue old-world references; after resource reload they must refresh cached
@@ -177,6 +179,7 @@ type ActiveGroup = Box<dyn ParticleGroup<RenderState = Vec<QuadParticleRenderSta
 pub struct ParticleEngine<R: ParticleResources> {
     shared: Rc<ParticleEngineShared<R>>,
     groups: HashMap<ParticleRenderType, ActiveGroup>,
+    elder_guardians: ElderGuardianParticleGroup,
 }
 
 impl<R: ParticleResources> ParticleEngine<R> {
@@ -189,6 +192,7 @@ impl<R: ParticleResources> ParticleEngine<R> {
                 admission: RefCell::new(Admission::default()),
             }),
             groups: HashMap::new(),
+            elder_guardians: ElderGuardianParticleGroup::default(),
         }
     }
 
@@ -238,6 +242,8 @@ impl<R: ParticleResources> ParticleEngine<R> {
         for group in self.groups.values_mut() {
             group.tick_particles(world, &mut |particle| shared.release(particle));
         }
+        self.elder_guardians
+            .tick_particles(world, &mut |particle| shared.release(particle));
         // Future order is groups -> tracking emitters -> pending. There is no
         // emitter stage until its real entity-attachment contract exists.
         loop {
@@ -253,19 +259,25 @@ impl<R: ParticleResources> ParticleEngine<R> {
                     .get(&identity(&particle))
                     .expect("pending particle must have a reserved membership")
             };
-            let group =
-                self.groups
-                    .entry(membership.render_type)
-                    .or_insert_with(|| match membership.render_type {
+            // Keep the original alive through release; rejecting the argument
+            // clone cannot destroy a particle under a bookkeeping guard.
+            let accepted = match membership.render_type {
+                ParticleRenderType::ElderGuardians => self
+                    .elder_guardians
+                    .add(Rc::clone(&particle), &shared.random),
+                render_type => self
+                    .groups
+                    .entry(render_type)
+                    .or_insert_with(|| match render_type {
                         ParticleRenderType::SingleQuads => Box::new(QuadParticleGroup::default()),
                         ParticleRenderType::NoRender => Box::new(NoRenderParticleGroup::default()),
                         ParticleRenderType::ItemPickup | ParticleRenderType::ElderGuardians => {
                             panic!("unsupported particle group was reserved")
                         }
-                    });
-            // Keep the original alive through release; rejecting the argument
-            // clone cannot destroy a particle under a bookkeeping guard.
-            if !group.add(Rc::clone(&particle), &shared.random) {
+                    })
+                    .add(Rc::clone(&particle), &shared.random),
+            };
+            if !accepted {
                 shared.release(&particle);
             }
         }
@@ -276,10 +288,12 @@ impl<R: ParticleResources> ParticleEngine<R> {
     /// providers, resources and the engine random stream survive.
     pub fn clear_particles(&mut self) {
         let groups = std::mem::take(&mut self.groups);
+        let elder_guardians = std::mem::take(&mut self.elder_guardians);
         let admission = { std::mem::take(&mut *self.shared.admission.borrow_mut()) };
         // Detach everything before dropping any particle; destructors run
         // outside the Admission borrow, just like removal callbacks.
         drop(groups);
+        drop(elder_guardians);
         drop(admission);
     }
 
@@ -297,12 +311,13 @@ impl<R: ParticleResources> ParticleEngine<R> {
 
     /// Sum of active group sizes, excluding pending and tracking emitters.
     pub fn count_particles(&self) -> usize {
-        self.groups.values().map(|group| group.len()).sum()
+        self.groups.values().map(|group| group.len()).sum::<usize>() + self.elder_guardians.len()
     }
 
     /// Read-only SingleQuads extraction; NoRender omitted. Quad groups
-    /// point-frustum-cull. Future ItemPickup then ElderGuardians extraction
-    /// requires actual specialized states; those routes are unsupported now.
+    /// point-frustum-cull. ElderGuardians extract their model poses; future
+    /// ItemPickup extraction requires an actual specialized state and is
+    /// unsupported now.
     /// Returns an owned CPU frame snapshot; renderer integration remains
     /// deferred.
     pub fn extract(
@@ -310,15 +325,15 @@ impl<R: ParticleResources> ParticleEngine<R> {
         world: &LevelContext<'_>,
         view: &ParticleView<'_>,
     ) -> ParticlesRenderState {
-        // Future render order: SingleQuads, ItemPickup, ElderGuardians. The
-        // latter two require real model states; NoRender is deliberately
-        // absent.
+        // Render order: SingleQuads, future ItemPickup, ElderGuardians.
+        // NoRender is deliberately absent.
         ParticlesRenderState {
             quads: self
                 .groups
                 .get(&ParticleRenderType::SingleQuads)
                 .map(|group| group.extract_render_state(world, view))
                 .unwrap_or_default(),
+            elder_guardians: self.elder_guardians.extract_render_state(world, view),
         }
     }
 }
