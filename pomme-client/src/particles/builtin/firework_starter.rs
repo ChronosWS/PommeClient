@@ -19,6 +19,9 @@ use crate::world::level::LevelContext;
 /// `DyeColor.BLACK.getFireworkColor`.
 const BLACK_FIREWORK_COLOR: i32 = 1_973_019;
 const FAR_DISTANCE_SQUARED: f64 = 256.0;
+const DELAYED_DISTANCE_SQUARED: f64 = 100.0;
+const SOUND_SPEED_BLOCKS_PER_SECOND: f64 = 40.0;
+const TICKS_PER_SECOND: f64 = 20.0;
 const SOUND_VOLUME: f32 = 20.0;
 const BURST_PARTICLES: usize = 70;
 const SPARK_ALPHA: f32 = 0.99;
@@ -51,6 +54,7 @@ pub(crate) struct FireworkSound {
     pub position: DVec3,
     pub volume: f32,
     pub pitch: f32,
+    pub delay_ticks: u32,
 }
 
 /// What starters ask to play, for the app to drain after the particle tick.
@@ -77,6 +81,32 @@ impl Burst {
             twinkle: explosion.has_twinkle,
         }
     }
+}
+
+/// `ClientLevel.playSound`'s `distanceDelay`: sound takes 1/40 of a second a
+/// block to arrive, past 10 blocks.
+fn sound_delay_ticks(distance_squared: f64) -> u32 {
+    if distance_squared > DELAYED_DISTANCE_SQUARED {
+        (distance_squared.sqrt() / SOUND_SPEED_BLOCKS_PER_SECOND * TICKS_PER_SECOND) as u32
+    } else {
+        0
+    }
+}
+
+/// The sounds due this tick (`SoundEngine.tick`'s `queuedSounds`); the others
+/// count down.
+pub(crate) fn take_due_sounds(sounds: &FireworkSounds) -> Vec<FireworkSound> {
+    let (due, waiting): (Vec<_>, Vec<_>) = sounds
+        .borrow_mut()
+        .drain(..)
+        .partition(|sound| sound.delay_ticks == 0);
+    sounds
+        .borrow_mut()
+        .extend(waiting.into_iter().map(|sound| FireworkSound {
+            delay_ticks: sound.delay_ticks - 1,
+            ..sound
+        }));
+    due
 }
 
 type EmitVelocity<'a> = &'a mut dyn FnMut(&mut fastrand::Rng, DVec3);
@@ -230,19 +260,23 @@ impl FireworkStarter {
         }
     }
 
-    fn is_far_away_from_camera(&self, context: &LevelContext<'_>) -> bool {
+    fn distance_squared_to_camera(&self, context: &LevelContext<'_>) -> f64 {
         context
             .camera_render_position
             .distance_squared(self.state.position)
-            >= FAR_DISTANCE_SQUARED
     }
 
-    fn queue_sound(&self, event: &'static str, pitch: f32) {
+    fn is_far_away_from_camera(&self, context: &LevelContext<'_>) -> bool {
+        self.distance_squared_to_camera(context) >= FAR_DISTANCE_SQUARED
+    }
+
+    fn queue_sound(&self, context: &LevelContext<'_>, event: &'static str, pitch: f32) {
         self.sounds.borrow_mut().push(FireworkSound {
             event,
             position: self.state.position,
             volume: SOUND_VOLUME,
             pitch,
+            delay_ticks: sound_delay_ticks(self.distance_squared_to_camera(context)),
         });
     }
 
@@ -307,12 +341,11 @@ fn spawn_spark(
 impl Particle for FireworkStarter {
     particle_impl!(no_render);
 
-    // TODO: `ClientLevel.playLocalSound`'s distance delay.
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         if self.life == 0 && self.play_sound {
             let far = self.is_far_away_from_camera(context);
             let pitch = 0.95 + self.random.f32() * 0.1;
-            self.queue_sound(blast_sound(&self.explosions, far), pitch);
+            self.queue_sound(context, blast_sound(&self.explosions, far), pitch);
         }
         if self.life.is_multiple_of(2) && (self.life / 2) < self.explosions.len() as u32 {
             let explosion = self.explosions[(self.life / 2) as usize].clone();
@@ -323,7 +356,7 @@ impl Particle for FireworkStarter {
             if self.twinkle_delay && self.play_sound {
                 let far = self.is_far_away_from_camera(context);
                 let pitch = 0.9 + self.random.f32() * 0.15;
-                self.queue_sound(twinkle_sound(far), pitch);
+                self.queue_sound(context, twinkle_sound(far), pitch);
             }
             self.remove();
         }
@@ -472,6 +505,27 @@ mod tests {
             3
         );
         assert_eq!(starter(vec![plain, twinkling]).state.lifetime, 18);
+    }
+
+    #[test]
+    fn far_sounds_arrive_late_and_queued_ones_count_down() {
+        assert_eq!(sound_delay_ticks(100.0), 0);
+        assert_eq!(sound_delay_ticks(400.0), 10);
+        assert_eq!(sound_delay_ticks(10_000.0), 50);
+        let sounds = FireworkSounds::default();
+        for delay_ticks in [0, 2] {
+            sounds.borrow_mut().push(FireworkSound {
+                event: "entity.firework_rocket.blast",
+                position: DVec3::ZERO,
+                volume: SOUND_VOLUME,
+                pitch: 1.0,
+                delay_ticks,
+            });
+        }
+        assert_eq!(take_due_sounds(&sounds).len(), 1);
+        assert!(take_due_sounds(&sounds).is_empty());
+        assert_eq!(take_due_sounds(&sounds).len(), 1);
+        assert!(sounds.borrow().is_empty());
     }
 
     #[test]

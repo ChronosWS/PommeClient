@@ -31,9 +31,9 @@ use crate::entity::{
 };
 use crate::net::connection::ConnectionHandle;
 use crate::particle::ServerParticleKind;
-use crate::particles::FireworkSounds;
 use crate::particles::render::{ParticleView, ParticlesRenderState};
 use crate::particles::types::SimpleParticleType;
+use crate::particles::{FireworkSounds, take_due_sounds};
 use crate::player::interaction::{
     HANDS, HitResult, InteractionHand, InteractionState, send_use_swing,
 };
@@ -69,6 +69,7 @@ use crate::ui::death::{self, DeathAction};
 use crate::ui::debug_entries::{self, DebugColumns, DebugEntryInput};
 use crate::ui::pause::{self, PauseAction, PauseScreen};
 use crate::ui::{common, hud};
+use crate::util::next_gaussian_from;
 use crate::world::block::BedDirection;
 use crate::world::block::block_colors::BlockColors;
 use crate::world::block::block_registry::{BlockDefinitions, BlockRegistry};
@@ -3406,14 +3407,23 @@ fn run_ticks(
             for pos in game.non_living_store.take_end_rod() {
                 level.add_particle(&end_rod, pos, DVec3::ZERO);
             }
+            // `FireworkRocketEntity.tick`'s `FIREWORK` trail.
+            let firework = SimpleParticleType::new(Rc::clone(&core.particle_types.firework));
+            let random = level.get_random().clone();
+            for spark in game.non_living_store.take_firework_trail() {
+                let xd = next_gaussian_from(|| random.next_double()) * 0.05;
+                let zd = next_gaussian_from(|| random.next_double()) * 0.05;
+                level.add_particle(
+                    &firework,
+                    spark.position,
+                    DVec3::new(xd, -spark.velocity_y * 0.5, zd),
+                );
+            }
             // `ClientLevel.tick`'s explosion tracker, after the entities.
-            game.particle_store.tick_explosions(
-                &game.chunk_store,
-                game.block_registry.block_state_table(),
-                camera_pos,
-            );
+            game.level_runtime.tick_explosions(&mut level);
             if !game.deterministic {
                 core.tick_campfires(&mut level);
+                core.tick_potent_sulfur(&mut level, game.sky_state.game_time as i64);
                 core.animate_level(
                     &mut game.level_runtime,
                     &game.block_registry,
@@ -3425,8 +3435,7 @@ fn run_ticks(
             let mut level = level.with_entity_positions(&entities);
             core.particle_engine.tick(&mut level);
         }
-        let firework_sounds = std::mem::take(&mut *game.firework_sounds.borrow_mut());
-        for sound in firework_sounds {
+        for sound in take_due_sounds(&game.firework_sounds) {
             core.audio.play_world_sound(
                 &SoundRef::event(sound.event),
                 CATEGORY_AMBIENT,
@@ -3439,7 +3448,9 @@ fn run_ticks(
         game.particle_store
             .tick(&game.chunk_store, game.block_registry.block_state_table());
         game.block_entity_anim.tick();
-        game.chunk_store.block_entities.tick_client();
+        game.chunk_store
+            .block_entities
+            .tick_client(game.sky_state.game_time as i64);
         tick_spawners(game, gfx.renderer.camera_render_position());
         crate::app::core::tick_moving_pistons(game);
         crate::app::core::play_movement_sounds(&core.audio, game);

@@ -90,7 +90,7 @@ use self::falling_dust::FallingDustParticleRegistration;
 use self::falling_leaves::{CHERRY, PALE_OAK, POPLAR, TINTED};
 use self::firefly::FIREFLY;
 use self::firework_spark::{FLASH, SPARK};
-pub(crate) use self::firework_starter::{FireworkSounds, create_fireworks};
+pub(crate) use self::firework_starter::{FireworkSounds, create_fireworks, take_due_sounds};
 pub use self::flame::FlameParticle;
 pub(super) use self::flame::{FLAME, SMALL_FLAME};
 use self::fly_straight_towards::OMINOUS_SPAWNING;

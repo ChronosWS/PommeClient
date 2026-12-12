@@ -19,10 +19,10 @@ use pomme_registry::identifier::Identifier;
 use super::RawRead;
 use crate::chat_component::ComponentText;
 use crate::net::NetworkEvent;
-use crate::particle::ServerParticleKind;
 use crate::particles::server_particle::{
-    ParticleBurst, ParticleRandomization, ParticleWireOptions,
+    ParticleBurst, ParticleRandomization, ParticleWireOptions, ServerParticle,
 };
+use crate::world::explosion_tracker::ExplosionParticleInfo;
 
 fn table_id(phase: Phase, dir: Direction, name: &str) -> u32 {
     PacketTable::native().id(phase, dir, name).unwrap()
@@ -1080,6 +1080,12 @@ fn translate_explode_772() {
     assert_eq!(&translated[..], &expected[..]);
 }
 
+fn block_particle_name(
+    info: &ExplosionParticleInfo<Option<ServerParticle>>,
+) -> Option<&'static str> {
+    info.particle.as_ref()?.name()
+}
+
 /// `handleExplosion` on a TNT's explosion as the game encodes it: the sound,
 /// the particle at the center with a speed of `(1, 0, 0)`, the block
 /// particles to track, then the knockback.
@@ -1124,12 +1130,12 @@ fn explode_plays_spawns_tracks_then_knocks_back() {
     };
     assert_eq!(explosion.center, center);
     assert_eq!((explosion.radius, explosion.block_count), (4.0, 7));
-    let [poof, smoke] = &explosion.particles[..] else {
+    let [poof, smoke] = &explosion.block_particles[..] else {
         panic!("two block particles");
     };
-    assert!(matches!(poof.kind, Some(ServerParticleKind::Poof)));
+    assert_eq!(block_particle_name(poof), Some("poof"));
     assert_eq!((poof.scaling, poof.speed, poof.weight), (0.5, 1.0, 2));
-    assert!(matches!(smoke.kind, Some(ServerParticleKind::Smoke)));
+    assert_eq!(block_particle_name(smoke), Some("smoke"));
     assert_eq!((smoke.scaling, smoke.speed, smoke.weight), (1.0, 0.75, 3));
     assert!(matches!(
         events.next(),
@@ -1139,7 +1145,7 @@ fn explode_plays_spawns_tracks_then_knocks_back() {
 }
 
 /// A silent explosion plays nothing, and a block particle with options is
-/// read past and kept as one pomme doesn't draw.
+/// decoded with them.
 #[test]
 fn silent_explode_skips_its_sound() {
     let events: Vec<_> = fixture_events("explode", "explode/silent").collect();
@@ -1151,10 +1157,10 @@ fn silent_explode_skips_its_sound() {
         panic!("expected the particle and the block particles alone");
     };
     assert_eq!(particle.name(), Some("explosion"));
-    let [dust] = &explosion.particles[..] else {
+    let [dust] = &explosion.block_particles[..] else {
         panic!("one block particle");
     };
-    assert!(dust.kind.is_none());
+    assert!(dust.particle.is_some());
 }
 
 /// Every version on 26.2's `explode` layout reaches the handler with its
@@ -1207,10 +1213,10 @@ fn translated_explode_plays_the_explosion_sound() {
         };
         assert_eq!(particle.name(), Some("explosion_emitter"), "{protocol}");
         assert_eq!(sound.event_name(), "entity.generic.explode", "{protocol}");
-        assert!(
-            matches!(explosion.particles[..], [ref smoke] if matches!(smoke.kind, Some(ServerParticleKind::Smoke))),
-            "{protocol}"
-        );
+        let [smoke] = &explosion.block_particles[..] else {
+            panic!("{protocol}: one block particle");
+        };
+        assert_eq!(block_particle_name(smoke), Some("smoke"), "{protocol}");
     }
 }
 

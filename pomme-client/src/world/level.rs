@@ -11,6 +11,7 @@ use super::block::block_registry::BlockRegistry;
 use super::block::particle_appearance::BlockParticleAppearance;
 use super::block::{BlockStateTable, BlockTags, FluidKind, model};
 use super::chunk::ChunkStore;
+use super::explosion_tracker::{BlockParticleOptions, ClientExplosionTracker, ExplosionInfo};
 use crate::particles::particle_engine_access::ParticleEngineAccess;
 use crate::particles::render::ParticleLight;
 use crate::particles::types::{ParticleOptions, SimpleParticleType};
@@ -439,13 +440,25 @@ impl<'a> LevelContext<'a> {
 pub struct LevelRuntime {
     // Preserve vanilla's distribution and draw order, not its seeded sequence.
     random: RandomSource,
+    explosion_tracker: ClientExplosionTracker,
 }
 
 impl LevelRuntime {
     pub(crate) fn new() -> Self {
         Self {
             random: RandomSource::new(),
+            explosion_tracker: ClientExplosionTracker::default(),
         }
+    }
+
+    /// `ClientLevel.trackExplosionEffects`.
+    pub(crate) fn track_explosion(&mut self, explosion: ExplosionInfo<BlockParticleOptions>) {
+        self.explosion_tracker.track(explosion);
+    }
+
+    /// `ClientLevel.tick`'s `explosionTracker.tick`.
+    pub(crate) fn tick_explosions(&mut self, level: &mut LevelContext<'_>) {
+        self.explosion_tracker.tick(level);
     }
 
     pub(crate) fn get_random(&self) -> &RandomSource {

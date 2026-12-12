@@ -579,7 +579,7 @@ pub enum NetworkEvent {
     },
     /// `ClientLevel.trackExplosionEffects`: the block particles of an
     /// explosion, spawned over the next tick.
-    TrackExplosion(crate::particle::TrackedExplosion),
+    TrackExplosion(crate::world::explosion_tracker::TrackedExplosion),
     /// `ClientboundLevelParticles`. The handler drops a particle whose
     /// options name a block state or item pomme lacks.
     LevelParticles {

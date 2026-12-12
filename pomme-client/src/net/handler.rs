@@ -11,12 +11,12 @@ use crate::audio::CATEGORY_BLOCKS;
 use crate::entity::components::Position;
 use crate::net::chunk_batch::ChunkBatchSizeCalculator;
 use crate::net::registry_holder::RegistryHolder;
-use crate::particle::{ExplosionBlockParticle, ServerParticleKind, TrackedExplosion};
 use crate::particles::server_particle::{ParticleBurst, ParticleRandomization, ServerParticle};
 use crate::renderer::pipelines::entity_renderer::{
     CAT_VARIANT_ORDER, CHICKEN_VARIANT_ORDER, COW_VARIANT_ORDER, WOLF_VARIANT_ORDER,
 };
 use crate::world::block::BlockStateTable;
+use crate::world::explosion_tracker::{ExplosionParticleInfo, TrackedExplosion};
 
 /// Queues an event the game thread must not lose, blocking while the queue is
 /// full. Blocking stalls this connection's reads and writes until the game
@@ -420,7 +420,7 @@ pub(crate) fn handle_raw_for_test(
 struct ExplosionEffects {
     particle: Option<ServerParticle>,
     sound: pomme_protocol::sound::SoundEvent,
-    block_particles: Vec<ExplosionBlockParticle>,
+    block_particles: Vec<ExplosionParticleInfo<Option<ServerParticle>>>,
     play_sound: bool,
 }
 
@@ -437,8 +437,8 @@ fn parse_explosion_effects(
     // its scaling and speed, then the weight.
     let mut block_particles = Vec::new();
     for _ in 0..r.varint()? {
-        block_particles.push(ExplosionBlockParticle {
-            kind: ServerParticleKind::from_id(particle_id(r)?),
+        block_particles.push(ExplosionParticleInfo {
+            particle: read_particle(r, block_state_table)?,
             scaling: r.f32()?,
             speed: r.f32()?,
             weight: r.varint()? as i32,
@@ -505,7 +505,7 @@ fn handle_raw_explode(
                 center,
                 radius,
                 block_count,
-                particles: effects.block_particles,
+                block_particles: effects.block_particles,
             }),
         );
     }
@@ -528,13 +528,6 @@ fn explode_packet_id() -> u32 {
             .id(Phase::Game, Direction::Clientbound, "explode")
             .expect("explode in packet table")
     })
-}
-
-/// A `ParticleTypes.STREAM_CODEC` value's type id, its options skipped.
-fn particle_id(r: &mut Reader) -> DecodeResult<u32> {
-    let at = r.pos();
-    pomme_protocol::item::ItemCodec::native().skip(r, &pomme_protocol::item::PARTICLE)?;
-    Reader::new(r.since(at)).varint()
 }
 
 /// `ClientboundLevelParticlesPacket.STREAM_CODEC` (:24): the particle with

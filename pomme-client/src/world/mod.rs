@@ -5,6 +5,7 @@ pub mod border;
 pub mod chunk;
 pub mod clock;
 pub mod environment;
+pub(crate) mod explosion_tracker;
 mod fluid;
 pub(crate) mod geyser;
 pub mod level;

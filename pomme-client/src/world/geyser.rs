@@ -9,6 +9,29 @@ use crate::physics::collision::{CollisionWorld, clip_blocks};
 use crate::position::BlockPos;
 
 const NOXIOUS_GAS_REACH_SQUARED: f64 = 9.0;
+const NOXIOUS_GAS_SOURCE_SEARCH_HEIGHT: i32 = 4;
+
+/// `PotentSulfurBlockEntity.findNoxiousGasSourceBlock`.
+pub(crate) fn find_noxious_gas_source_block(
+    level: &LevelContext<'_>,
+    origin: BlockPos,
+) -> Option<BlockPos> {
+    let max_y = origin.y + NOXIOUS_GAS_SOURCE_SEARCH_HEIGHT + 1;
+    let collision = CollisionWorld::new(level.chunks(), level.block_state_table());
+    let context = CollisionContext::position(f64::from(origin.y));
+    let mut pos = BlockPos::new(origin.x, origin.y + 1, origin.z);
+    while pos.y <= max_y {
+        let data = level
+            .block_state_table()
+            .block_state_data(level.get_block_state(pos));
+        let passable = is_geyser_passable_block(level, &collision, pos, &context);
+        if !is_water_block(level, pos) || (data.id() != "water" && !passable) {
+            return (data.is_air() || passable).then_some(pos);
+        }
+        pos.y += 1;
+    }
+    None
+}
 
 pub(crate) fn can_be_reached_by_noxious_gas(
     level: &LevelContext<'_>,
@@ -41,7 +64,11 @@ fn is_geyser_passable_block(
 }
 
 fn is_water(level: &LevelContext<'_>, pos: DVec3) -> bool {
-    let state = level.get_block_state(BlockPos::containing(pos));
+    is_water_block(level, BlockPos::containing(pos))
+}
+
+fn is_water_block(level: &LevelContext<'_>, pos: BlockPos) -> bool {
+    let state = level.get_block_state(pos);
     level
         .block_state_table()
         .block_state_data(state)

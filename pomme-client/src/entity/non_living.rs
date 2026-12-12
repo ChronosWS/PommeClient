@@ -717,6 +717,16 @@ pub struct NonLivingStore {
     /// Where a shulker bullet asked for an `END_ROD` particle this tick,
     /// until [`Self::take_end_rod`] drains them.
     end_rod: Vec<DVec3>,
+    /// Where and how fast (`-yd * 0.5`'s `yd`) a firework rocket asked for a
+    /// `FIREWORK` particle this tick, until [`Self::take_firework_trail`]
+    /// drains them.
+    firework_trail: Vec<FireworkTrail>,
+}
+
+/// One `FireworkRocketEntity.tick` trail particle.
+pub struct FireworkTrail {
+    pub position: DVec3,
+    pub velocity_y: f64,
 }
 
 impl NonLivingStore {
@@ -791,6 +801,11 @@ impl NonLivingStore {
         {
             e.fuse = PRIMED_FUSE;
         }
+    }
+
+    /// The `FIREWORK` particles rockets asked for since the last call.
+    pub fn take_firework_trail(&mut self) -> Vec<FireworkTrail> {
+        std::mem::take(&mut self.firework_trail)
     }
 
     /// The `END_ROD` particles shulker bullets asked for since the last call.
@@ -1100,6 +1115,7 @@ impl NonLivingStore {
         let mut discarded = Vec::new();
         let (smoke, large_smoke) = (&mut self.smoke, &mut self.large_smoke);
         let end_rod = &mut self.end_rod;
+        let firework_trail = &mut self.firework_trail;
         self.entities.retain(|&id, e| {
             // Entities outside loaded chunks don't tick.
             if !super::chunk_loaded(world.chunks, *e.position) {
@@ -1134,7 +1150,7 @@ impl NonLivingStore {
                     true
                 }
                 EntityKind::FireworkRocket => {
-                    tick_firework(e, world);
+                    tick_firework(e, world, firework_trail);
                     true
                 }
                 EntityKind::ExperienceOrb => {
@@ -1598,8 +1614,9 @@ fn rotate_towards_movement(e: &mut NonLivingEntity, speed: f32) {
 }
 
 /// `FireworkRocketEntity.tick`'s free flight; an attached rocket isn't drawn.
-// TODO: its FIREWORK spark trail.
-fn tick_firework(e: &mut NonLivingEntity, world: &TickWorld<'_>) {
+// TODO: an attached rocket's trail, which needs the glider's position, motion
+// and `getHandHoldingItemAngle`.
+fn tick_firework(e: &mut NonLivingEntity, world: &TickWorld<'_>, trail: &mut Vec<FireworkTrail>) {
     // `baseTick` runs first.
     update_in_water(e, world, true);
     if e.attached_to.is_some() {
@@ -1627,6 +1644,10 @@ fn tick_firework(e: &mut NonLivingEntity, world: &TickWorld<'_>) {
     let (x_rot, y_rot) = movement_angles(movement);
     e.x_rot = lerp_rotation(e.prev_x_rot, x_rot);
     e.y_rot = lerp_rotation(e.prev_y_rot, y_rot);
+    trail.push(FireworkTrail {
+        position: *e.position,
+        velocity_y: e.velocity.y,
+    });
 }
 
 /// `Entity.move`'s `xCollision` and `zCollision`: the asked `movement` was
@@ -2087,6 +2108,22 @@ mod tests {
             targets: &[],
             teams_allow_damage: &|_, _| true,
         }
+    }
+
+    #[test]
+    fn a_free_rocket_leaves_a_spark_each_tick() {
+        let chunks = ChunkStore::with_origin_chunk();
+        let world = quiet_world(&chunks);
+        let mut store = spawn(EntityKind::FireworkRocket, DVec3::new(0.5, 64.0, 0.5), 0);
+        store.set_motion(1, DVec3::new(0.0, 0.1, 0.0));
+        store.tick(&world);
+        store.tick(&world);
+        let trail = store.take_firework_trail();
+        assert_eq!(trail.len(), 2);
+        let rocket = store.get(1).unwrap();
+        assert_eq!(trail[1].position, *rocket.position);
+        assert_eq!(trail[1].velocity_y, rocket.velocity.y);
+        assert!(store.take_firework_trail().is_empty());
     }
 
     /// A pig-sized target standing at `x`, 64, 0.5.

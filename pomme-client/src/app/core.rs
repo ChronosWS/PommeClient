@@ -3613,6 +3613,13 @@ impl AppCore {
                             game.sky_state.game_time as i64,
                         )
                         .or(entity.pot_wobble);
+                    } else if let Some(entity) = game
+                        .chunk_store
+                        .block_entities
+                        .get_mut(&pos)
+                        .filter(|entity| entity.kind == BlockEntityKind::PotentSulfur)
+                    {
+                        entity.eruption_tick = Some(game.sky_state.game_time as i64);
                     } else if action_id == 1 {
                         // Chest/shulker: the open-viewer count.
                         game.block_entity_anim.set_open_count(pos, action_parameter);
@@ -4275,7 +4282,10 @@ impl AppCore {
                     }
                 }
                 NetworkEvent::TrackExplosion(explosion) => {
-                    game.particle_store.track_explosion(explosion);
+                    let explosion = explosion.map_particles(|particle| {
+                        particle.and_then(|particle| self.particle_types.create_options(&particle))
+                    });
+                    game.level_runtime.track_explosion(explosion);
                 }
                 NetworkEvent::EntitiesRemoved { ids } => {
                     self.remove_entities(renderer, game, &ids);
@@ -4905,6 +4915,15 @@ impl AppCore {
             &SimpleParticleType::new(Rc::clone(&self.particle_types.underwater)),
             &SimpleParticleType::new(Rc::clone(&self.particle_types.dripping_water)),
             &SimpleParticleType::new(Rc::clone(&self.particle_types.dripping_lava)),
+        );
+    }
+
+    pub(crate) fn tick_potent_sulfur(&self, level: &mut LevelContext<'_>, game_time: i64) {
+        crate::world::block::tick_potent_sulfur(
+            level,
+            game_time,
+            &SimpleParticleType::new(Rc::clone(&self.particle_types.noxious_gas_cloud)),
+            &self.particle_types.geyser,
         );
     }
 

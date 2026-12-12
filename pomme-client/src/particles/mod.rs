@@ -51,7 +51,7 @@ pub(crate) mod types;
 pub(crate) mod vibration_particle_option;
 
 pub(crate) use self::builtin::{
-    FireworkSounds, TerrainParticle, create_fireworks, register_builtin_providers,
+    FireworkSounds, TerrainParticle, create_fireworks, register_builtin_providers, take_due_sounds,
 };
 pub(crate) use self::particle_types::ParticleTypes;
 #[allow(

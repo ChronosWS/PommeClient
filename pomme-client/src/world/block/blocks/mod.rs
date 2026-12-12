@@ -44,6 +44,7 @@ pub(super) use lever_block::LeverBlock;
 pub(super) use mycelium_block::MyceliumBlock;
 pub(super) use portal_block::{EndPortalBlock, NetherPortalBlock};
 pub(super) use potent_sulfur_block::PotentSulfurBlock;
+pub(crate) use potent_sulfur_block::tick_potent_sulfur;
 pub(super) use redstone_wire_block::RedstoneWireBlock;
 pub(super) use repeater_block::RepeaterBlock;
 pub(super) use respawn_anchor_block::RespawnAnchorBlock;
