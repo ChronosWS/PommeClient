@@ -8,9 +8,9 @@ use super::super::particle::{
     Particle, ParticleRef, ParticleState, particle_impl, randomized_motion,
 };
 use super::super::particle_provider::ParticleProvider;
-use super::super::render::{ParticleLayer, ParticleView, QuadParticleRenderState};
+use super::super::render::ParticleLayer;
 use super::super::single_quad_particle::{
-    QuadState, SingleQuadParticle, extract_camera_quad, quad_impl, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use crate::position::BlockPos;
 use crate::renderer::chunk::atlas::AtlasRegion;
@@ -86,17 +86,23 @@ impl SingleQuadParticle for TerrainParticle {
     fn get_layer(&self) -> ParticleLayer {
         self.layer
     }
+}
 
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        if !self.state.removed {
-            extract_camera_quad(self, self.quad.previous_roll, world, view, output);
-        }
+fn create_terrain_particle(
+    options: &BlockParticleOption,
+    world: &mut LevelContext<'_>,
+    position: DVec3,
+    auxiliary: DVec3,
+) -> Option<TerrainParticle> {
+    let state = options.get_state();
+    let data = world.block_state_table().block_state_data(state);
+    if data.is_air() || matches!(data.id(), "moving_piston" | "barrier" | "structure_void") {
+        return None;
     }
+    let appearance = world.block_particle_appearance();
+    let sprite = appearance.sprite(state);
+    let tint = appearance.tint(state, BlockPos::containing(position), world.chunks());
+    Some(TerrainParticle::new(position, auxiliary, sprite, tint))
 }
 
 pub(super) struct TerrainProvider;
@@ -110,17 +116,8 @@ impl ParticleProvider<BlockParticleOption> for TerrainProvider {
         auxiliary: DVec3,
         _random: &RandomSource,
     ) -> Option<ParticleRef> {
-        let state = options.get_state();
-        let data = world.block_state_table().block_state_data(state);
-        if data.is_air() || matches!(data.id(), "moving_piston" | "barrier" | "structure_void") {
-            return None;
-        }
-        let appearance = world.block_particle_appearance();
-        let sprite = appearance.sprite(state);
-        let tint = appearance.tint(state, BlockPos::containing(position), world.chunks());
-        Some(Rc::new(RefCell::new(TerrainParticle::new(
-            position, auxiliary, sprite, tint,
-        ))))
+        let particle = create_terrain_particle(options, world, position, auxiliary)?;
+        Some(Rc::new(RefCell::new(particle)))
     }
 }
 
@@ -135,15 +132,7 @@ impl ParticleProvider<BlockParticleOption> for DustPillarProvider {
         auxiliary: DVec3,
         random: &RandomSource,
     ) -> Option<ParticleRef> {
-        let state = options.get_state();
-        let data = world.block_state_table().block_state_data(state);
-        if data.is_air() || matches!(data.id(), "moving_piston" | "barrier" | "structure_void") {
-            return None;
-        }
-        let appearance = world.block_particle_appearance();
-        let sprite = appearance.sprite(state);
-        let tint = appearance.tint(state, BlockPos::containing(position), world.chunks());
-        let mut particle = TerrainParticle::new(position, auxiliary, sprite, tint);
+        let mut particle = create_terrain_particle(options, world, position, auxiliary)?;
         particle.set_velocity(DVec3::new(
             dust_pillar_gaussian(random) / 30.0,
             auxiliary.y + dust_pillar_gaussian(random) / 2.0,

@@ -2,9 +2,9 @@ use glam::DVec3;
 
 use super::super::particle::{Particle, ParticleState, particle_impl, randomized_motion};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{ParticleLayer, ParticleLight, ParticleView, QuadParticleRenderState};
+use super::super::render::{ParticleLayer, ParticleLight};
 use super::super::single_quad_particle::{
-    QuadState, SingleQuadParticle, extract_quantized_camera_quad, quad_impl, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::position::BlockPos;
@@ -91,15 +91,6 @@ impl SingleQuadParticle for FireflyParticle {
 
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Translucent
-    }
-
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_quantized_camera_quad(self, self.quad.previous_roll, world, view, output);
     }
 }
 

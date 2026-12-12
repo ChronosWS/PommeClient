@@ -38,15 +38,12 @@ impl HugeExplosionParticle {
         state.lifetime = lifetime;
         let mut quad = QuadState::new(sprite, quad_size);
         quad.color = color;
-        let mut particle = Self {
+        quad.set_sprite_from_age(&state, &*sprites);
+        Self {
             state,
             quad,
             sprites,
-        };
-        particle.quad.sprite = particle
-            .sprites
-            .get(particle.state.age, particle.state.lifetime);
-        particle
+        }
     }
 }
 
@@ -54,13 +51,10 @@ impl Particle for HugeExplosionParticle {
     particle_impl!(quad);
 
     fn tick(&mut self, _context: &mut LevelContext<'_>) {
-        self.state.previous_position = self.state.position;
-        let age = self.state.age;
-        self.state.age += 1;
-        if age >= self.state.lifetime {
+        if !self.state.advance_age() {
             self.remove();
-        } else if !self.state.removed {
-            self.quad.sprite = self.sprites.get(self.state.age, self.state.lifetime);
+        } else {
+            self.quad.set_sprite_from_age(&self.state, &*self.sprites);
         }
     }
 
@@ -97,8 +91,8 @@ pub(in crate::particles) const SONIC_BOOM: SpriteRegistration<
     let mut particle = HugeExplosionParticle::new(position, auxiliary.x, Rc::clone(sprites));
     particle.state.lifetime = 16;
     particle.quad.quad_size = 1.5_f32;
-    particle.quad.sprite = particle
-        .sprites
-        .get(particle.state.age, particle.state.lifetime);
+    particle
+        .quad
+        .set_sprite_from_age(&particle.state, &*particle.sprites);
     particle
 });

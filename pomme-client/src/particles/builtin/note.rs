@@ -56,9 +56,7 @@ impl SingleQuadParticle for NoteParticle {
     quad_impl!();
 
     fn get_quad_size(&self, partial_tick: f32) -> f32 {
-        self.quad.quad_size
-            * ((self.state.age as f32 + partial_tick) / self.state.lifetime as f32 * 32.0)
-                .clamp(0.0, 1.0)
+        self.quad.grown_quad_size(&self.state, partial_tick)
     }
 
     fn get_layer(&self) -> ParticleLayer {

@@ -58,42 +58,16 @@ impl TrialSpawnerDetectionParticle {
 // geometry in the existing unit-quaternion quad field as q*sqrt(1/N), not a
 // yaw reconstructed from Euler angles. Java/glam f32 rounding is not
 // bit-identical.
-fn detection_quad_rotation(view: &ParticleView<'_>, previous_roll: f32, roll: f32) -> Option<Quat> {
-    let (mut x, mut y, mut z, mut w) = (0.0_f32, view.rotation.y, 0.0_f32, view.rotation.w);
-    if roll != 0.0 {
-        let angle = previous_roll + view.partial_tick * (roll - previous_roll);
-        let half_angle = angle * 0.5;
-        let sin = f64::from(half_angle).sin() as f32;
-        // Source Math.cosFromSin, with its float arithmetic and Java int cast.
-        let mut cos = f64::from(1.0_f32 - sin * sin).sqrt() as f32;
-        let a = half_angle + std::f32::consts::FRAC_PI_2;
-        let mut b = a - (a / std::f32::consts::TAU) as i32 as f32 * std::f32::consts::TAU;
-        if b < 0.0 {
-            b += std::f32::consts::TAU;
-        }
-        if b >= std::f32::consts::PI {
-            cos = -cos;
-        }
-        (x, y, z, w) = (
-            x * cos + y * sin,
-            y * cos - x * sin,
-            w * sin + z * cos,
-            w * cos - z * sin,
-        );
-    }
-    let norm_squared = ((x * x + y * y) + z * z) + w * w;
+fn detection_quad_rotation(view: &ParticleView<'_>) -> Option<Quat> {
+    let (y, w) = (view.rotation.y, view.rotation.w);
+    let norm_squared = y * y + w * w;
     if !norm_squared.is_finite() || norm_squared == 0.0 {
         // Source produces non-visible NaN vertices for singular/nonfinite q;
         // omit that quad rather than inventing an identity-facing fallback.
         return None;
     }
     let factor = (1.0_f32 / norm_squared).sqrt();
-    Some(Quat::from_xyzw(
-        x * factor,
-        y * factor,
-        z * factor,
-        w * factor,
-    ))
+    Some(Quat::from_xyzw(0.0, y * factor, 0.0, w * factor))
 }
 
 impl Particle for TrialSpawnerDetectionParticle {
@@ -101,7 +75,7 @@ impl Particle for TrialSpawnerDetectionParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
     }
 
     fn get_light_coords(&self, world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
@@ -119,9 +93,7 @@ impl SingleQuadParticle for TrialSpawnerDetectionParticle {
     }
 
     fn get_quad_size(&self, partial_tick: f32) -> f32 {
-        self.quad.quad_size
-            * (((self.state.age as f32 + partial_tick) / self.state.lifetime as f32) * 32.0)
-                .clamp(0.0, 1.0)
+        self.quad.grown_quad_size(&self.state, partial_tick)
     }
 
     fn get_layer(&self) -> ParticleLayer {
@@ -134,17 +106,13 @@ impl SingleQuadParticle for TrialSpawnerDetectionParticle {
         view: &ParticleView<'_>,
         output: &mut Vec<QuadParticleRenderState>,
     ) {
-        let Some(rotation) = detection_quad_rotation(view, self.quad.previous_roll, self.quad.roll)
-        else {
+        let Some(rotation) = detection_quad_rotation(view) else {
             return;
         };
         let index = output.len();
-        extract_camera_quad(self, self.quad.previous_roll, world, view, output);
+        extract_camera_quad(self, world, view, output);
         if let Some(quad) = output.get_mut(index) {
             quad.rotation = rotation;
-            quad.color = quad
-                .color
-                .map(|channel| (channel * 255.0_f32).floor() / 255.0_f32);
         }
     }
 }

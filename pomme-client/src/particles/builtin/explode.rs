@@ -53,11 +53,9 @@ impl ExplodeParticle {
             },
             sprites,
         };
-        if !particle.state.removed {
-            particle.quad.sprite = particle
-                .sprites
-                .get(particle.state.age, particle.state.lifetime);
-        }
+        particle
+            .quad
+            .set_sprite_from_age(&particle.state, &*particle.sprites);
         particle
     }
 }
@@ -67,7 +65,7 @@ impl Particle for ExplodeParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
     }
 }
 

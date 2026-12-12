@@ -63,7 +63,7 @@ impl Particle for SquidInkParticle {
         if self.state.removed {
             return;
         }
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
         if self.state.age > self.state.lifetime / 2 {
             self.quad.alpha = 1.0
                 - (self.state.age as f32 - (self.state.lifetime / 2) as f32)

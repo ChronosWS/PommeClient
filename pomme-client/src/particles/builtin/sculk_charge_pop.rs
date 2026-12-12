@@ -7,10 +7,10 @@ use glam::DVec3;
 
 use super::super::particle::{Particle, ParticleState, particle_impl, randomized_motion};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{ParticleLayer, ParticleLight, ParticleView, QuadParticleRenderState};
+use super::super::render::{ParticleLayer, ParticleLight};
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
-    QuadState, SingleQuadParticle, extract_quantized_camera_quad, quad_impl, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::world::level::LevelContext;
@@ -35,11 +35,12 @@ impl SculkChargePopParticle {
         let mut particle = Self {
             state,
             quad,
-            sprites: Rc::clone(&sprites),
+            sprites,
         };
-        particle.scale(1.0_f32);
         particle.state.has_physics = false;
-        particle.set_sprite_from_age(sprites.as_ref());
+        particle
+            .quad
+            .set_sprite_from_age(&particle.state, &*particle.sprites);
         particle
     }
 }
@@ -49,7 +50,7 @@ impl Particle for SculkChargePopParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
     }
 
     fn get_light_coords(&self, world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
@@ -65,15 +66,6 @@ impl SingleQuadParticle for SculkChargePopParticle {
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Translucent
     }
-
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_quantized_camera_quad(self, self.quad.previous_roll, world, view, output);
-    }
 }
 
 pub(in crate::particles) const SCULK_CHARGE_POP: SpriteRegistration<
@@ -81,7 +73,6 @@ pub(in crate::particles) const SCULK_CHARGE_POP: SpriteRegistration<
     SculkChargePopParticle,
 > = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
     let mut particle = SculkChargePopParticle::new(position, auxiliary, Rc::clone(sprites));
-    particle.set_alpha(1.0_f32);
     particle.set_velocity(auxiliary);
     particle.set_lifetime(random.next_int(4) as u32 + 6);
     particle

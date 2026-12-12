@@ -5,10 +5,9 @@ use glam::DVec3;
 
 use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{ParticleLayer, ParticleView, QuadParticleRenderState};
-use super::super::resources::sprite_set::SpriteSet;
+use super::super::render::ParticleLayer;
 use super::super::single_quad_particle::{
-    QuadState, SingleQuadParticle, extract_quantized_camera_quad, quad_impl, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
@@ -17,7 +16,6 @@ use crate::world::level::LevelContext;
 pub struct FallingLeavesParticle {
     state: ParticleState,
     quad: QuadState,
-    remaining: i32,
     rot_speed: f32,
     spin_acceleration: f32,
     wind_big: f32,
@@ -54,6 +52,7 @@ impl FallingLeavesParticle {
         let particle_random = random.f32();
         let flow_angle = f64::from(particle_random * 60.0_f32).to_radians();
         let mut state = ParticleState {
+            lifetime: 300,
             velocity: DVec3::new(0.0, f64::from(-start_velocity), 0.0),
             gravity: fall_acceleration * 1.2_f32 * 0.0025_f32,
             friction: 1.0,
@@ -63,7 +62,6 @@ impl FallingLeavesParticle {
         Self {
             state,
             quad: QuadState::new(sprite, size),
-            remaining: 300,
             rot_speed,
             spin_acceleration,
             wind_big: side_acceleration,
@@ -81,15 +79,15 @@ impl Particle for FallingLeavesParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.state.previous_position = self.state.position;
-        let remaining = self.remaining;
-        self.remaining = self.remaining.wrapping_sub(1);
-        if remaining <= 0 {
+        let lifetime = self.state.lifetime;
+        self.state.lifetime = lifetime.saturating_sub(1);
+        if lifetime == 0 {
             self.remove();
         }
         if self.state.removed {
             return;
         }
-        let alive_ticks = (300 - self.remaining) as f32;
+        let alive_ticks = (300 - self.state.lifetime) as f32;
         let relative_age = (alive_ticks / 300.0_f32).min(1.0_f32);
         let mut xa = 0.0;
         let mut za = 0.0;
@@ -113,7 +111,7 @@ impl Particle for FallingLeavesParticle {
         self.quad.roll += self.rot_speed / 20.0_f32;
         self.move_by(context, self.state.velocity);
         if self.state.on_ground
-            || (self.remaining < 299
+            || (self.state.lifetime < 299
                 && (self.state.velocity.x == 0.0 || self.state.velocity.z == 0.0))
         {
             self.remove();
@@ -122,35 +120,13 @@ impl Particle for FallingLeavesParticle {
             self.state.velocity *= f64::from(self.state.friction);
         }
     }
-
-    // The trait is unsigned; keep Source's signed countdown (including terminal
-    // -1) locally.
-    fn get_lifetime(&self) -> u32 {
-        self.remaining.max(0) as u32
-    }
-    fn set_lifetime(&mut self, lifetime: u32) {
-        self.remaining = lifetime.min(i32::MAX as u32) as i32;
-    }
 }
 
 impl SingleQuadParticle for FallingLeavesParticle {
     quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.state.removed {
-            self.quad.sprite = sprites.get(0, self.get_lifetime());
-        }
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
-    }
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_quantized_camera_quad(self, self.quad.previous_roll, world, view, output);
     }
 }
 

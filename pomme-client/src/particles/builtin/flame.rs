@@ -38,9 +38,7 @@ impl FlameParticle {
             f64::from((random.f32() - random.f32()) * 0.05),
             f64::from((random.f32() - random.f32()) * 0.05),
         );
-        // Accepted f32 adaptation: Java's final lifetime denominator uses
-        // doubles.
-        state.lifetime = (8.0_f32 / (random.f32() * 0.8_f32 + 0.2_f32)) as u32 + 4;
+        state.lifetime = (8.0_f64 / (f64::from(random.f32()) * 0.8 + 0.2)) as u32 + 4;
         Self { state, quad }
     }
 }

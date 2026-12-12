@@ -11,8 +11,7 @@
 //! destruction directly adds Terrain instances; item effects use the legacy
 //! store. Leaf values, typed
 //! tokens and sealed options erasure are real data/bridges, not placeholder
-//! behavior. The ordinary contract_exemplar
-//! needs a caller's real provider and resource/atlas initializer.
+//! behavior.
 //!
 //! Root contracts describe identity, instances and extraction values. Resources
 //! own provider bindings, descriptions and sprites; runtime owns engine/groups;
@@ -25,7 +24,6 @@
 
 pub(crate) mod block_particle_option;
 mod builtin;
-mod contract_exemplars;
 pub(crate) mod dust_color_transition_options;
 pub(crate) mod dust_particle_options;
 mod particle;
@@ -48,10 +46,6 @@ pub(crate) use self::particle_types::ParticleTypes;
 )]
 pub use self::{
     builtin::FlameParticle,
-    contract_exemplars::{
-        ExemplarError, FireworkSpark, contract_exemplar, contract_exemplar_firework,
-        contract_exemplar_flame, contract_exemplar_smoke, contract_registry_exemplar,
-    },
     particle::{Particle, ParticleRef},
     particle_provider::ParticleProvider,
     registry::{MappedParticleRegistry, ParticleRegistry, ParticleTypeRegistrationError},

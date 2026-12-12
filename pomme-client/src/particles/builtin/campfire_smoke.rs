@@ -1,6 +1,6 @@
 use glam::DVec3;
 
-use super::super::particle::{Particle, ParticleState, bounds_at, particle_impl};
+use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
 use super::super::render::ParticleLayer;
 use super::super::single_quad_particle::{
@@ -28,16 +28,15 @@ impl CampfireSmokeParticle {
             auxiliary.y + f64::from(random.f32() / 500.0_f32),
             auxiliary.z,
         );
+        let mut state = ParticleState {
+            velocity,
+            lifetime,
+            gravity: 3.0e-6,
+            ..ParticleState::new(position)
+        };
+        state.set_size(0.25, 0.25);
         Self {
-            state: ParticleState {
-                velocity,
-                lifetime,
-                gravity: 3.0e-6,
-                width: 0.25,
-                height: 0.25,
-                bounds: bounds_at(position, 0.25, 0.25),
-                ..ParticleState::new(position)
-            },
+            state,
             quad: QuadState {
                 alpha: if signal { 0.95 } else { 0.9 },
                 ..QuadState::new(sprite, quad_size)
@@ -51,10 +50,7 @@ impl Particle for CampfireSmokeParticle {
     particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.state.previous_position = self.state.position;
-        let age = self.state.age;
-        self.state.age += 1;
-        if age < self.state.lifetime && (self.quad.alpha > 0.0 || self.quad.alpha.is_nan()) {
+        if self.state.advance_age() && (self.quad.alpha > 0.0 || self.quad.alpha.is_nan()) {
             self.state.velocity.x += f64::from(
                 self.random.f32() / 5000.0_f32
                     * if self.random.bool() {

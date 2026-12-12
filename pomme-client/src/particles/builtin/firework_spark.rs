@@ -9,10 +9,10 @@ use glam::DVec3;
 
 use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{ParticleLayer, ParticleLight, ParticleView, QuadParticleRenderState};
+use super::super::render::{ParticleLayer, ParticleLight};
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
-    QuadState, SingleQuadParticle, extract_quantized_camera_quad, quad_impl, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::world::level::LevelContext;
@@ -50,7 +50,7 @@ impl Particle for SparkParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
         // SimpleAnimatedParticle continues even on the base removal tick.
         if self.state.age > self.state.lifetime / 2 {
             self.quad.alpha = 1.0_f32
@@ -72,15 +72,6 @@ impl SingleQuadParticle for SparkParticle {
 
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Translucent
-    }
-
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_quantized_camera_quad(self, self.quad.previous_roll, world, view, output);
     }
 }
 

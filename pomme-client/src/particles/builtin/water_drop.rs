@@ -44,9 +44,6 @@ impl Particle for WaterDropParticle {
     particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        if self.state.removed {
-            return;
-        }
         self.state.previous_position = self.state.position;
         if self.state.lifetime == 0 {
             self.remove();

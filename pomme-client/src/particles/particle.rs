@@ -86,6 +86,14 @@ impl ParticleState {
         );
     }
 
+    /// The age step shared by `Particle.tick` overrides; false once expired.
+    pub fn advance_age(&mut self) -> bool {
+        self.previous_position = self.position;
+        let age = self.age;
+        self.age += 1;
+        age < self.lifetime
+    }
+
     /// `Particle.move`.
     pub fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
         if self.stopped_by_collision {
@@ -142,14 +150,11 @@ pub trait Particle: Any {
     }
     /// `Particle.tick`, for overrides that call `super.tick()`.
     fn super_tick(&mut self, context: &mut LevelContext<'_>) {
-        let state = self.state_mut();
-        state.previous_position = state.position;
-        let age = state.age;
-        state.age += 1;
-        if age >= state.lifetime {
+        if !self.state_mut().advance_age() {
             self.remove();
             return;
         }
+        let state = self.state_mut();
         state.velocity.y -= 0.04 * f64::from(state.gravity);
         let velocity = state.velocity;
         self.move_by(context, velocity);

@@ -9,7 +9,6 @@ use super::super::single_quad_particle::{
 use super::super::types::{ParticleLimit, SimpleParticleType};
 use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::util::random_source::RandomSource;
-use crate::world::level::LevelContext;
 
 pub struct SuspendedParticle {
     state: ParticleState,
@@ -43,6 +42,7 @@ impl SuspendedParticle {
         state.set_size(0.01, 0.01);
         state.velocity = velocity;
         state.has_physics = false;
+        state.friction = 1.0;
         state.lifetime = lifetime;
         Self {
             state,
@@ -57,22 +57,6 @@ impl Particle for SuspendedParticle {
 
     fn get_particle_limit(&self) -> Option<ParticleLimit> {
         self.limit
-    }
-
-    fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.state.previous_position = self.state.position;
-        let age = self.state.age;
-        self.state.age += 1;
-        if age >= self.state.lifetime {
-            self.remove();
-        } else {
-            self.state.velocity.y -= 0.04_f64 * f64::from(self.state.gravity);
-            self.move_by(context, self.state.velocity);
-            if self.state.on_ground {
-                self.state.velocity.x *= f64::from(0.7_f32);
-                self.state.velocity.z *= f64::from(0.7_f32);
-            }
-        }
     }
 }
 

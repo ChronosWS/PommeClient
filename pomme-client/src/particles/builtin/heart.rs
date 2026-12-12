@@ -43,9 +43,7 @@ impl SingleQuadParticle for HeartParticle {
     quad_impl!();
 
     fn get_quad_size(&self, partial_tick: f32) -> f32 {
-        self.quad.quad_size
-            * ((self.state.age as f32 + partial_tick) / self.state.lifetime as f32 * 32.0)
-                .clamp(0.0, 1.0)
+        self.quad.grown_quad_size(&self.state, partial_tick)
     }
 
     fn get_layer(&self) -> ParticleLayer {
@@ -63,8 +61,5 @@ pub(in crate::particles) const ANGRY_VILLAGER: SpriteRegistration<
     HeartParticle,
 > = SpriteRegistration::new(|sprites, _, _, position, _, random| {
     let sprite = sprites.get_random(random);
-    let mut particle =
-        HeartParticle::new(DVec3::new(position.x, position.y + 0.5, position.z), sprite);
-    particle.set_color([1.0; 3]);
-    particle
+    HeartParticle::new(DVec3::new(position.x, position.y + 0.5, position.z), sprite)
 });

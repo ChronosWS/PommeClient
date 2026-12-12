@@ -40,9 +40,9 @@ impl GlowParticle {
             quad: QuadState::new(sprite, quad_size),
             sprites,
         };
-        particle.quad.sprite = particle
-            .sprites
-            .get(particle.state.age, particle.state.lifetime);
+        particle
+            .quad
+            .set_sprite_from_age(&particle.state, &*particle.sprites);
         particle
     }
 }
@@ -52,7 +52,7 @@ impl Particle for GlowParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
     }
 
     fn get_light_coords(&self, world: &LevelContext<'_>, partial_tick: f32) -> ParticleLight {

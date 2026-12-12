@@ -2,9 +2,9 @@ use glam::DVec3;
 
 use super::super::particle::{Particle, ParticleState, bounds_at, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{ParticleLayer, ParticleLight, ParticleView, QuadParticleRenderState};
+use super::super::render::{ParticleLayer, ParticleLight};
 use super::super::single_quad_particle::{
-    QuadState, SingleQuadParticle, extract_quantized_camera_quad, quad_impl, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
@@ -45,10 +45,7 @@ impl Particle for FlyStraightTowardsParticle {
     particle_impl!(quad);
 
     fn tick(&mut self, _context: &mut LevelContext<'_>) {
-        self.state.previous_position = self.state.position;
-        let age = self.state.age;
-        self.state.age += 1;
-        if age >= self.state.lifetime {
+        if !self.state.advance_age() {
             self.remove();
         } else {
             let progress = self.state.age as f32 / self.state.lifetime as f32;
@@ -64,8 +61,6 @@ impl Particle for FlyStraightTowardsParticle {
         }
     }
 
-    fn move_by(&mut self, _world: &LevelContext<'_>, _displacement: DVec3) {}
-
     fn get_light_coords(&self, world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
         let base = world.get_light_coords(self.state.position);
         ParticleLight {
@@ -80,16 +75,6 @@ impl SingleQuadParticle for FlyStraightTowardsParticle {
 
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
-    }
-
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        // Packing is separate from Source's per-tick byte interpolation.
-        extract_quantized_camera_quad(self, self.quad.previous_roll, world, view, output);
     }
 }
 

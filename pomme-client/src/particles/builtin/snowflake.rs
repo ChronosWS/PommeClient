@@ -6,7 +6,9 @@ use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
 use super::super::render::ParticleLayer;
 use super::super::resources::sprite_set::SpriteSet;
-use super::super::single_quad_particle::{QuadState, SingleQuadParticle, quad_impl};
+use super::super::single_quad_particle::{
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
+};
 use super::super::types::SimpleParticleType;
 use crate::world::level::LevelContext;
 
@@ -25,7 +27,7 @@ impl SnowflakeParticle {
         // Position-only base constructors consume these before Snowflake
         // overwrites them.
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9 + 0.1)) as u32;
-        let _base_quad_size = 0.1_f32 * (random.f32() * 0.5 + 0.5) * 2.0;
+        let _base_quad_size = randomized_quad_size(&mut random);
         let velocity = DVec3::new(
             auxiliary.x + f64::from((random.f32() * 2.0 - 1.0) * 0.05),
             auxiliary.y + f64::from((random.f32() * 2.0 - 1.0) * 0.05),
@@ -38,15 +40,13 @@ impl SnowflakeParticle {
         state.friction = 1.0;
         state.velocity = velocity;
         state.lifetime = lifetime;
-        let mut particle = Self {
+        let mut quad = QuadState::new(sprite, quad_size);
+        quad.set_sprite_from_age(&state, &*sprites);
+        Self {
             state,
-            quad: QuadState::new(sprite, quad_size),
+            quad,
             sprites,
-        };
-        particle.quad.sprite = particle
-            .sprites
-            .get(particle.state.age, particle.state.lifetime);
-        particle
+        }
     }
 }
 
@@ -55,7 +55,7 @@ impl Particle for SnowflakeParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
         // Snowflake applies its damping even on the base tick that removes it.
         self.state.velocity.x *= f64::from(0.95_f32);
         self.state.velocity.y *= f64::from(0.9_f32);

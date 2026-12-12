@@ -63,7 +63,7 @@ impl Particle for TotemParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
         // SimpleAnimatedParticle updates alpha even on the expiration tick.
         if self.state.age > self.state.lifetime / 2 {
             self.quad.alpha = 1.0

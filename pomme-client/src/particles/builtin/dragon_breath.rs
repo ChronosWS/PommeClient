@@ -47,9 +47,9 @@ impl DragonBreathParticle {
             has_hit_ground: false,
             sprites,
         };
-        particle.quad.sprite = particle
-            .sprites
-            .get(particle.state.age, particle.state.lifetime);
+        particle
+            .quad
+            .set_sprite_from_age(&particle.state, &*particle.sprites);
         particle
     }
 
@@ -66,15 +66,10 @@ impl Particle for DragonBreathParticle {
     particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.state.previous_position = self.state.position;
-        let age = self.state.age;
-        self.state.age += 1;
-        if age >= self.state.lifetime {
+        if !self.state.advance_age() {
             self.remove();
         } else {
-            if !self.state.removed {
-                self.quad.sprite = self.sprites.get(self.state.age, self.state.lifetime);
-            }
+            self.quad.set_sprite_from_age(&self.state, &*self.sprites);
             if self.state.on_ground {
                 self.state.velocity.y = 0.0;
                 self.has_hit_ground = true;
@@ -100,9 +95,7 @@ impl SingleQuadParticle for DragonBreathParticle {
     quad_impl!();
 
     fn get_quad_size(&self, partial_tick: f32) -> f32 {
-        self.quad.quad_size
-            * (((self.state.age as f32 + partial_tick) / self.state.lifetime as f32) * 32.0)
-                .clamp(0.0, 1.0)
+        self.quad.grown_quad_size(&self.state, partial_tick)
     }
 
     fn get_layer(&self) -> ParticleLayer {

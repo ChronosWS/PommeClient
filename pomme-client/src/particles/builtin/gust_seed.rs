@@ -5,9 +5,7 @@ use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, ParticleState, particle_impl, randomized_motion,
-};
+use super::super::particle::{Particle, ParticleRef, ParticleState, particle_impl};
 use super::super::particle_provider::ParticleProvider;
 use super::super::types::{ParticleType, SimpleParticleType};
 use crate::util::random_source::RandomSource;
@@ -29,13 +27,8 @@ impl GustSeedParticle {
         tick_delay: usize,
         gust: Rc<ParticleType<SimpleParticleType>>,
     ) -> Self {
-        // NoRender's full-motion constructor consumes six OWN floats before
-        // the same stream supplies child scatter, separate from LEVEL/ENGINE.
-        let mut random = fastrand::Rng::new();
-        let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
-        let velocity = randomized_motion(&mut random, DVec3::ZERO);
+        let random = fastrand::Rng::new();
         let mut state = ParticleState::new(position);
-        state.velocity = velocity;
         state.lifetime = lifetime as u32;
         Self {
             state,

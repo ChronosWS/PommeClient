@@ -2,7 +2,7 @@
 
 use glam::Quat;
 
-use super::particle::Particle;
+use super::particle::{Particle, ParticleState};
 use super::render::{ParticleFacing, ParticleLayer, ParticleView, QuadParticleRenderState};
 use super::resources::sprite_set::SpriteSet;
 use crate::renderer::chunk::atlas::AtlasRegion;
@@ -32,6 +32,18 @@ impl QuadState {
             sprite,
         }
     }
+
+    /// The grow-in `getQuadSize` shared by the rising and animated particles.
+    pub fn grown_quad_size(&self, state: &ParticleState, partial_tick: f32) -> f32 {
+        self.quad_size
+            * ((state.age as f32 + partial_tick) / state.lifetime as f32 * 32.0).clamp(0.0, 1.0)
+    }
+
+    pub fn set_sprite_from_age(&mut self, state: &ParticleState, sprites: &dyn SpriteSet) {
+        if !state.removed {
+            self.sprite = sprites.get(state.age, state.lifetime);
+        }
+    }
 }
 
 /// Only quad instances implement this; non-quad groups are not forced through
@@ -47,11 +59,8 @@ pub trait SingleQuadParticle: Particle {
         self.quad_mut().sprite = sprite;
     }
     fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        let state = self.state();
-        if !state.removed {
-            let sprite = sprites.get(state.age, state.lifetime);
-            self.set_sprite(sprite);
-        }
+        let state = self.state().clone();
+        self.quad_mut().set_sprite_from_age(&state, sprites);
     }
     fn get_uv(&self) -> [f32; 4] {
         let sprite = self.get_sprite();
@@ -66,7 +75,7 @@ pub trait SingleQuadParticle: Particle {
     fn set_color(&mut self, color: [f32; 3]) {
         self.quad_mut().color = color;
     }
-    fn get_alpha(&self) -> f32 {
+    fn get_alpha(&self, _partial_tick: f32) -> f32 {
         self.quad().alpha
     }
     fn set_alpha(&mut self, alpha: f32) {
@@ -95,7 +104,7 @@ pub trait SingleQuadParticle: Particle {
         view: &ParticleView<'_>,
         output: &mut Vec<QuadParticleRenderState>,
     ) {
-        extract_camera_quad(self, self.quad().previous_roll, world, view, output);
+        extract_camera_quad(self, world, view, output);
     }
 }
 
@@ -119,31 +128,14 @@ pub(super) fn randomized_quad_size(random: &mut fastrand::Rng) -> f32 {
     0.1 * (random.f32() * 0.5 + 0.5) * 2.0
 }
 
-/// Quantize RGBA channels only on the camera quad appended by this extraction.
-pub(super) fn extract_quantized_camera_quad<P: SingleQuadParticle + ?Sized>(
-    particle: &P,
-    previous_roll: f32,
-    world: &LevelContext<'_>,
-    view: &ParticleView<'_>,
-    output: &mut Vec<QuadParticleRenderState>,
-) {
-    let start = output.len();
-    extract_camera_quad(particle, previous_roll, world, view, output);
-    for quad in &mut output[start..] {
-        quad.color = quad
-            .color
-            .map(|channel| (channel * 255.0_f32).floor() / 255.0_f32);
-    }
-}
-
 pub(super) fn extract_camera_quad<P: SingleQuadParticle + ?Sized>(
     particle: &P,
-    previous_roll: f32,
     world: &LevelContext<'_>,
     view: &ParticleView<'_>,
     output: &mut Vec<QuadParticleRenderState>,
 ) {
     let mut rotation = view.rotation;
+    let previous_roll = particle.quad().previous_roll;
     let roll = particle.get_roll();
     if roll != 0.0 {
         let roll = previous_roll + view.partial_tick * (roll - previous_roll);
@@ -160,9 +152,19 @@ pub(super) fn extract_camera_quad<P: SingleQuadParticle + ?Sized>(
         uv: particle.get_uv(),
         color: {
             let color = particle.get_render_color(view.partial_tick);
-            [color[0], color[1], color[2], particle.get_alpha()]
+            [
+                color[0],
+                color[1],
+                color[2],
+                particle.get_alpha(view.partial_tick),
+            ]
+            .map(as_8_bit_channel)
         },
         light: particle.get_light_coords(world, view.partial_tick),
         layer: particle.get_layer(),
     });
+}
+
+fn as_8_bit_channel(value: f32) -> f32 {
+    (value * 255.0_f32).floor() / 255.0_f32
 }

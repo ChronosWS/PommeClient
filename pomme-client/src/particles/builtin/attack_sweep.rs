@@ -28,12 +28,11 @@ impl AttackSweepParticle {
         // this stationary tick replaces base physics. Not Java seeded parity.
         let mut random = fastrand::Rng::new();
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
-        let velocity = randomized_motion(&mut random, DVec3::ZERO);
+        let _ = randomized_motion(&mut random, DVec3::ZERO);
         let _base_quad_size = randomized_quad_size(&mut random);
         let color = [random.f32() * 0.6_f32 + 0.4_f32; 3];
         let quad_size = 1.0_f32 - (size as f32) * 0.5_f32;
         let mut state = ParticleState::new(position);
-        state.velocity = velocity;
         state.lifetime = 4;
         let mut quad = QuadState::new(sprite, quad_size);
         quad.color = color;
@@ -53,13 +52,10 @@ impl Particle for AttackSweepParticle {
     particle_impl!(quad);
 
     fn tick(&mut self, _context: &mut LevelContext<'_>) {
-        self.state.previous_position = self.state.position;
-        let age = self.state.age;
-        self.state.age += 1;
-        if age >= self.state.lifetime {
-            self.remove();
+        if self.state.advance_age() {
+            self.quad.set_sprite_from_age(&self.state, &*self.sprites);
         } else {
-            self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+            self.remove();
         }
     }
 

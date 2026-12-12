@@ -74,15 +74,14 @@ impl Particle for SulfurBubbleParticle {
                     context.get_block_state(BlockPos::containing(self.state.position)),
                 )
                 .fluid();
-            if fluid.kind != FluidKind::Water || fluid.amount != 8 || fluid.falling {
+            if fluid.kind != FluidKind::Water
+                || fluid.amount != 8
+                || fluid.falling
+                || self.state.position.y >= self.y_end
+                || self.state.position.y <= self.y_prev
+            {
                 self.remove();
             }
-        }
-        if !self.state.removed && self.state.position.y >= self.y_end {
-            self.remove();
-        }
-        if !self.state.removed && self.state.position.y <= self.y_prev {
-            self.remove();
         }
         self.state.velocity.x += self.random_horizontal_wiggling();
         self.state.velocity.z += self.random_horizontal_wiggling();

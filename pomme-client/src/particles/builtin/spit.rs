@@ -46,11 +46,9 @@ impl SpitParticle {
             sprites,
         };
         particle.quad.color = [gray; 3];
-        if !particle.state.removed {
-            particle.quad.sprite = particle
-                .sprites
-                .get(particle.state.age, particle.state.lifetime);
-        }
+        particle.quad.sprite = particle
+            .sprites
+            .get(particle.state.age, particle.state.lifetime);
         particle
     }
 }
@@ -60,7 +58,7 @@ impl Particle for SpitParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
-        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
+        self.quad.set_sprite_from_age(&self.state, &*self.sprites);
     }
 }
 

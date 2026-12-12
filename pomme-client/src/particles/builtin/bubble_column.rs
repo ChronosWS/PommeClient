@@ -78,6 +78,7 @@ impl WaterCurrentDownParticle {
         quad.quad_size *= random.f32() * 0.6_f32 + 0.2_f32;
         state.velocity = DVec3::new(0.0, -0.05, 0.0);
         state.has_physics = false;
+        state.gravity = 0.002;
         Self {
             state,
             quad,
@@ -90,10 +91,7 @@ impl Particle for WaterCurrentDownParticle {
     particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.state.previous_position = self.state.position;
-        let age = self.state.age;
-        self.state.age += 1;
-        if age >= self.state.lifetime {
+        if !self.state.advance_age() {
             self.remove();
         } else {
             let scaled_angle = f64::from(self.angle) * 10430.378350470453_f64;

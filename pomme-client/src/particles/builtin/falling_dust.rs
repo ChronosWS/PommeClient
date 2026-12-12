@@ -55,10 +55,7 @@ impl Particle for FallingDustParticle {
     particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.state.previous_position = self.state.position;
-        let age = self.state.age;
-        self.state.age += 1;
-        if age >= self.state.lifetime {
+        if !self.state.advance_age() {
             self.remove();
         } else {
             let sprites = Rc::clone(&self.sprites);
