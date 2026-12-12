@@ -5,12 +5,14 @@ use pomme_registry::builtin::EntityKind;
 
 use super::NetworkEvent;
 use super::commands::SharedCommandTree;
+use super::particle_wire::read_particle;
 use super::sender::PacketSender;
 use crate::audio::CATEGORY_BLOCKS;
 use crate::entity::components::Position;
 use crate::net::chunk_batch::ChunkBatchSizeCalculator;
 use crate::net::registry_holder::RegistryHolder;
 use crate::particle::{ExplosionBlockParticle, ServerParticleKind, TrackedExplosion};
+use crate::particles::server_particle::{ParticleBurst, ParticleRandomization, ServerParticle};
 use crate::renderer::pipelines::entity_renderer::{
     CAT_VARIANT_ORDER, CHICKEN_VARIANT_ORDER, COW_VARIANT_ORDER, WOLF_VARIANT_ORDER,
 };
@@ -318,7 +320,11 @@ pub(crate) fn decode_raw_game_packet(
             .then(|| {
                 claimed(
                     "explode",
-                    Some(handle_raw_explode(&mut Reader::new(payload), event_tx)),
+                    Some(handle_raw_explode(
+                        &mut Reader::new(payload),
+                        block_state_table,
+                        event_tx,
+                    )),
                 )
             })
             .flatten()
@@ -326,11 +332,12 @@ pub(crate) fn decode_raw_game_packet(
     .or_else(|| {
         (packet_id == level_particles_packet_id())
             .then(|| {
-                let parsed = parse_level_particles(&mut Reader::new(payload)).map(|event| {
-                    if let Some(event) = event {
-                        send_ordered(event_tx, event);
-                    }
-                });
+                let parsed = parse_level_particles(&mut Reader::new(payload), block_state_table)
+                    .map(|event| {
+                        if let Some(event) = event {
+                            send_ordered(event_tx, event);
+                        }
+                    });
                 claimed("level_particles", Some(parsed))
             })
             .flatten()
@@ -411,8 +418,7 @@ pub(crate) fn handle_raw_for_test(
 /// The tail of a `ClientboundExplodePacket`: what `handleExplosion` plays
 /// and spawns at the center.
 struct ExplosionEffects {
-    /// A `particle_type` registry id.
-    particle: u32,
+    particle: Option<ServerParticle>,
     sound: pomme_protocol::sound::SoundEvent,
     block_particles: Vec<ExplosionBlockParticle>,
     play_sound: bool,
@@ -421,8 +427,11 @@ struct ExplosionEffects {
 /// `ClientboundExplodePacket.STREAM_CODEC` after the knockback: the
 /// explosion particle, the sound, the weighted block particles and whether
 /// to play the sound.
-fn parse_explosion_effects(r: &mut Reader) -> DecodeResult<ExplosionEffects> {
-    let particle = particle_id(r)?;
+fn parse_explosion_effects(
+    r: &mut Reader,
+    block_state_table: BlockStateTable,
+) -> DecodeResult<ExplosionEffects> {
+    let particle = read_particle(r, block_state_table)?;
     let sound = pomme_protocol::sound::sound_event(r)?;
     // `WeightedList.streamCodec` over `ExplosionParticleInfo`: the particle,
     // its scaling and speed, then the weight.
@@ -446,14 +455,18 @@ fn parse_explosion_effects(r: &mut Reader) -> DecodeResult<ExplosionEffects> {
 /// Vanilla 26.3 `ClientPacketListener.handleExplosion`: the sound (volume 4,
 /// pitch `(1 + (r - r) * 0.2) * 0.7`, as blocks), the particle with a speed of
 /// `(1, 0, 0)`, the block particles to track, then the player's knockback.
-fn handle_raw_explode(r: &mut Reader, event_tx: &Sender<NetworkEvent>) -> DecodeResult<()> {
+fn handle_raw_explode(
+    r: &mut Reader,
+    block_state_table: BlockStateTable,
+    event_tx: &Sender<NetworkEvent>,
+) -> DecodeResult<()> {
     let center = r.vec3()?;
     let radius = r.f32()?;
     let block_count = r.i32()?;
     let knockback = if r.bool()? { Some(r.vec3()?) } else { None };
 
     // A tail that doesn't decode must not cost the knockback.
-    if let Ok(effects) = parse_explosion_effects(r) {
+    if let Ok(effects) = parse_explosion_effects(r, block_state_table) {
         if effects.play_sound
             && let Some(sound) = super::sound_wire::native_sound_ref(effects.sound)
         {
@@ -469,18 +482,20 @@ fn handle_raw_explode(r: &mut Reader, event_tx: &Sender<NetworkEvent>) -> Decode
                 },
             );
         }
-        if let Some(kind) = ServerParticleKind::from_id(effects.particle) {
+        if let Some(particle) = effects.particle {
             send_ordered(
                 event_tx,
                 NetworkEvent::LevelParticles {
-                    kind,
+                    particle,
                     override_limiter: false,
-                    pos: center,
-                    x_dist: 1.0,
-                    y_dist: 0.0,
-                    z_dist: 0.0,
-                    max_speed: 1.0,
-                    count: 0,
+                    always_show: false,
+                    burst: ParticleBurst {
+                        position: center,
+                        dist: [1.0, 0.0, 0.0],
+                        max_speed: [1.0; 3],
+                        count: 0,
+                        randomization: ParticleRandomization::Default,
+                    },
                 },
             );
         }
@@ -524,34 +539,31 @@ fn particle_id(r: &mut Reader) -> DecodeResult<u32> {
 
 /// `ClientboundLevelParticlesPacket.STREAM_CODEC` (:24): the particle with
 /// its options, the two flags, the position, the spread, a speed per axis,
-/// the count and how the client randomizes them.
-// TODO: only the x speed is used and the randomization type is read past;
-// 26.3 gives each axis its own speed and has two other randomizations.
-fn parse_level_particles(r: &mut Reader) -> DecodeResult<Option<NetworkEvent>> {
-    let type_id = particle_id(r)?;
+/// the count and how the client randomizes them. `None` for a particle whose
+/// options name something this client lacks.
+fn parse_level_particles(
+    r: &mut Reader,
+    block_state_table: BlockStateTable,
+) -> DecodeResult<Option<NetworkEvent>> {
+    let particle = read_particle(r, block_state_table)?;
     let override_limiter = r.bool()?;
-    let _always_show = r.bool()?;
-    let pos = r.vec3()?;
-    let x_dist = r.f32()?;
-    let y_dist = r.f32()?;
-    let z_dist = r.f32()?;
-    let max_speed = r.f32()?;
-    let _y_max_speed = r.f32()?;
-    let _z_max_speed = r.f32()?;
-    let count = r.var_i32()?.max(0) as u32;
-    let _randomization = r.varint()?;
-    let Some(kind) = ServerParticleKind::from_id(type_id) else {
-        return Ok(None);
-    };
-    Ok(Some(NetworkEvent::LevelParticles {
-        kind,
+    let always_show = r.bool()?;
+    let position = r.vec3()?;
+    let dist = [r.f32()?, r.f32()?, r.f32()?];
+    let max_speed = [r.f32()?, r.f32()?, r.f32()?];
+    let count = r.var_i32()?;
+    let randomization = ParticleRandomization::from_id(r.varint()?);
+    Ok(particle.map(|particle| NetworkEvent::LevelParticles {
+        particle,
         override_limiter,
-        pos,
-        x_dist,
-        y_dist,
-        z_dist,
-        max_speed,
-        count,
+        always_show,
+        burst: ParticleBurst {
+            position,
+            dist,
+            max_speed,
+            count,
+            randomization,
+        },
     }))
 }
 

@@ -27,7 +27,12 @@ pub struct SpellParticle {
 }
 
 impl SpellParticle {
-    fn new(position: DVec3, auxiliary: DVec3, sprites: &Rc<dyn SpriteSet>) -> Self {
+    fn new(
+        position: DVec3,
+        auxiliary: DVec3,
+        sprites: &Rc<dyn SpriteSet>,
+        close_to_scoping_player: bool,
+    ) -> Self {
         // Vanilla draws the horizontal spread from a static stream shared by
         // every spell particle; an own stream has the same distribution.
         let mut random = fastrand::Rng::new();
@@ -55,17 +60,18 @@ impl SpellParticle {
             sprites: Rc::clone(sprites),
             original_alpha: 1.0,
         };
-        if particle.is_close_to_scoping_player() {
+        if close_to_scoping_player {
             particle.set_alpha(0.0);
         }
         particle
     }
 
-    // TODO: `SpellParticle.isCloseToScopingPlayer` needs the local player's eye
-    // position, camera type and scoping state; always false until the particle
-    // layer can read them.
-    fn is_close_to_scoping_player(&self) -> bool {
-        false
+    fn ease_alpha(&mut self, close_to_scoping_player: bool) {
+        if close_to_scoping_player {
+            self.quad.alpha = 0.0;
+        } else {
+            self.quad.alpha += ALPHA_EASING * (self.original_alpha - self.quad.alpha);
+        }
     }
 }
 
@@ -75,11 +81,8 @@ impl Particle for SpellParticle {
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
         self.quad.set_sprite_from_age(&self.state, &*self.sprites);
-        if self.is_close_to_scoping_player() {
-            self.quad.alpha = 0.0;
-        } else {
-            self.quad.alpha += ALPHA_EASING * (self.original_alpha - self.quad.alpha);
-        }
+        let close = context.is_close_to_scoping_player(self.state.position);
+        self.ease_alpha(close);
     }
 }
 
@@ -99,29 +102,49 @@ impl SingleQuadParticle for SpellParticle {
 pub(in crate::particles) const INSTANT_EFFECT: SpriteRegistration<
     SpellParticleOption,
     SpellParticle,
-> = SpriteRegistration::new(|sprites, options, _, position, auxiliary, _| {
-    let mut particle = SpellParticle::new(position, auxiliary, sprites);
+> = SpriteRegistration::new(|sprites, options, world, position, auxiliary, _| {
+    let mut particle = SpellParticle::new(
+        position,
+        auxiliary,
+        sprites,
+        world.is_close_to_scoping_player(position),
+    );
     particle.set_color(options.rgb());
     particle.set_power(options.get_power());
     particle
 });
 
 pub(in crate::particles) const MOB_EFFECT: SpriteRegistration<ColorParticleOption, SpellParticle> =
-    SpriteRegistration::new(|sprites, options, _, position, auxiliary, _| {
-        let mut particle = SpellParticle::new(position, auxiliary, sprites);
+    SpriteRegistration::new(|sprites, options, world, position, auxiliary, _| {
+        let mut particle = SpellParticle::new(
+            position,
+            auxiliary,
+            sprites,
+            world.is_close_to_scoping_player(position),
+        );
         particle.set_color(options.rgb());
         particle.set_alpha(options.get_alpha());
         particle
     });
 
 pub(in crate::particles) const SPELL: SpriteRegistration<SimpleParticleType, SpellParticle> =
-    SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
-        SpellParticle::new(position, auxiliary, sprites)
+    SpriteRegistration::new(|sprites, _, world, position, auxiliary, _| {
+        SpellParticle::new(
+            position,
+            auxiliary,
+            sprites,
+            world.is_close_to_scoping_player(position),
+        )
     });
 
 pub(in crate::particles) const WITCH: SpriteRegistration<SimpleParticleType, SpellParticle> =
-    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
-        let mut particle = SpellParticle::new(position, auxiliary, sprites);
+    SpriteRegistration::new(|sprites, _, world, position, auxiliary, random| {
+        let mut particle = SpellParticle::new(
+            position,
+            auxiliary,
+            sprites,
+            world.is_close_to_scoping_player(position),
+        );
         let brightness = random.next_float() * 0.5 + 0.35;
         particle.set_color([brightness, 0.0, brightness]);
         particle
@@ -133,7 +156,28 @@ mod tests {
     use super::*;
 
     fn spell(auxiliary: DVec3) -> SpellParticle {
-        SpellParticle::new(DVec3::new(1.0, 2.0, 3.0), auxiliary, &fixed_sprites())
+        SpellParticle::new(
+            DVec3::new(1.0, 2.0, 3.0),
+            auxiliary,
+            &fixed_sprites(),
+            false,
+        )
+    }
+
+    #[test]
+    fn a_particle_made_near_a_scoping_player_starts_invisible() {
+        let particle = SpellParticle::new(DVec3::ZERO, DVec3::ZERO, &fixed_sprites(), true);
+        assert_eq!(particle.quad.alpha, 0.0);
+        assert_eq!(particle.original_alpha, 0.0);
+    }
+
+    #[test]
+    fn alpha_hides_near_a_scoping_player_and_eases_back_otherwise() {
+        let mut particle = spell(DVec3::ZERO);
+        particle.ease_alpha(true);
+        assert_eq!(particle.quad.alpha, 0.0);
+        particle.ease_alpha(false);
+        assert!((particle.quad.alpha - 0.05).abs() < 1.0e-6);
     }
 
     #[test]

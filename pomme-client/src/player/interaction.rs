@@ -1591,6 +1591,14 @@ impl InteractionState {
         hand_render_selection(main, off, using)
     }
 
+    /// `Player.isScoping`: using a spyglass.
+    // TODO: `SpyglassItem.use` never starts a use here, so this stays false.
+    pub fn is_scoping(&self) -> bool {
+        self.using_item
+            .as_ref()
+            .is_some_and(|active| active.kind == ItemKind::Spyglass)
+    }
+
     /// The use of `hand`'s stack, as its item model reads it.
     pub fn item_use(
         &self,

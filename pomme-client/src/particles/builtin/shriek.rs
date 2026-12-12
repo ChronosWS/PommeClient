@@ -1,6 +1,8 @@
 //! Vanilla `ShriekParticle`: two crossed, camera-independent quads that rise
 //! after a delay.
 
+use std::f32::consts::{FRAC_PI_3, PI};
+
 use glam::{DVec3, EulerRot, Quat};
 
 use super::super::particle::{Particle, ParticleState, particle_impl};
@@ -13,11 +15,7 @@ use super::super::single_quad_particle::{
 use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::world::level::LevelContext;
 
-#[allow(
-    clippy::approx_constant,
-    reason = "vanilla uses the literal 1.0472F, not pi/3"
-)]
-const MAGICAL_X_ROT: f32 = 1.0472;
+const MAGICAL_X_ROT: f32 = FRAC_PI_3;
 const QUAD_SIZE: f32 = 0.85;
 const LIFETIME: u32 = 30;
 const SIZE_GROWTH: f32 = 0.75;
@@ -100,7 +98,7 @@ impl SingleQuadParticle for ShriekParticle {
             self,
             world,
             view,
-            Quat::from_euler(EulerRot::YXZ, -std::f32::consts::PI, MAGICAL_X_ROT, 0.0),
+            Quat::from_euler(EulerRot::YXZ, -PI, MAGICAL_X_ROT, 0.0),
             output,
         );
     }

@@ -12,7 +12,10 @@ use super::super::single_quad_particle::{
     QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
-use crate::world::level::LevelContext;
+use crate::world::level::{LevelContext, NearbyPlayer};
+
+const PLAYER_RANGE: f64 = 2.0;
+const PLAYER_PULL: f64 = 0.2;
 
 pub struct PlayerCloudParticle {
     state: ParticleState,
@@ -49,10 +52,25 @@ impl Particle for PlayerCloudParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
+        if self.state.removed {
+            return;
+        }
         self.quad.set_sprite_from_age(&self.state, &*self.sprites);
-        // TODO: `PlayerCloudParticle.tick` pulls y and yd toward the nearest
-        // player within 2 blocks that is below it; the particle layer cannot
-        // query players yet.
+        if let Some(player) = context.get_nearest_player(self.state.position, PLAYER_RANGE) {
+            self.follow_player(player);
+        }
+    }
+}
+
+impl PlayerCloudParticle {
+    fn follow_player(&mut self, player: NearbyPlayer) {
+        let position = self.state.position;
+        if position.y > player.y {
+            let y = position.y + (player.y - position.y) * PLAYER_PULL;
+            self.state.velocity.y +=
+                (player.delta_movement_y - self.state.velocity.y) * PLAYER_PULL;
+            self.state.set_pos(position.with_y(y));
+        }
     }
 }
 
@@ -98,6 +116,33 @@ mod tests {
         let brightness = particle.quad.color[0];
         assert!(brightness > 0.7 && brightness <= 1.0);
         assert_eq!(particle.quad.color, [brightness; 3]);
+    }
+
+    #[test]
+    fn follows_a_player_below_it() {
+        let mut particle =
+            PlayerCloudParticle::new(DVec3::new(0.0, 5.0, 0.0), DVec3::ZERO, &fixed_sprites());
+        particle.state.velocity.y = 1.0;
+        particle.follow_player(NearbyPlayer {
+            y: 4.0,
+            delta_movement_y: -1.0,
+        });
+        assert!((particle.state.position.y - 4.8).abs() < 1.0e-12);
+        assert!((particle.state.velocity.y - 0.6).abs() < 1.0e-12);
+        assert_eq!(particle.state.bounds.min.y, particle.state.position.y);
+    }
+
+    #[test]
+    fn ignores_a_player_above_it() {
+        let mut particle =
+            PlayerCloudParticle::new(DVec3::new(0.0, 5.0, 0.0), DVec3::ZERO, &fixed_sprites());
+        let velocity = particle.state.velocity;
+        particle.follow_player(NearbyPlayer {
+            y: 6.0,
+            delta_movement_y: 1.0,
+        });
+        assert_eq!(particle.state.position.y, 5.0);
+        assert_eq!(particle.state.velocity, velocity);
     }
 
     #[test]

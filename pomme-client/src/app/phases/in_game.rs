@@ -24,12 +24,14 @@ use crate::entity::components::{LookDirection, Position};
 use crate::entity::dimensions::EntityDimensions;
 use crate::entity::light::entity_light;
 use crate::entity::minecart::is_minecart;
+use crate::entity::positions::{ClientEntities, LocalPlayerState};
 use crate::entity::{
     EntityStore, ItemEntityStore, LivingEntity, is_container_entity, is_living_mob, lerp_angle,
     living_entity_dimensions,
 };
 use crate::net::connection::ConnectionHandle;
 use crate::particle::ServerParticleKind;
+use crate::particles::FireworkSounds;
 use crate::particles::render::{ParticleView, ParticlesRenderState};
 use crate::particles::types::SimpleParticleType;
 use crate::player::interaction::{
@@ -225,6 +227,9 @@ pub struct GameState {
     pub entity_kinds: HashMap<i32, EntityKind>,
     /// Entity ids whose shared `DATA_SILENT` flag is currently true.
     pub silent_entities: HashSet<i32>,
+    /// The sounds firework starters asked for, played after the particle
+    /// tick.
+    pub firework_sounds: FireworkSounds,
     /// The local player's playing `ElytraOnPlayerSoundInstance`s.
     pub elytra_winds: Vec<crate::audio::elytra_wind::ElytraWind>,
     /// Each minecart's rumble, by entity id.
@@ -609,6 +614,7 @@ impl GameState {
             entity_positions: HashMap::new(),
             entity_kinds: HashMap::new(),
             silent_entities: HashSet::new(),
+            firework_sounds: FireworkSounds::default(),
             elytra_winds: Vec::new(),
             minecart_sounds: HashMap::new(),
             riding_minecart_sounds: Vec::new(),
@@ -3415,7 +3421,20 @@ fn run_ticks(
                     &mut level,
                 );
             }
+            let entities = client_entities(game, gfx.renderer.is_first_person());
+            let mut level = level.with_entity_positions(&entities);
             core.particle_engine.tick(&mut level);
+        }
+        let firework_sounds = std::mem::take(&mut *game.firework_sounds.borrow_mut());
+        for sound in firework_sounds {
+            core.audio.play_world_sound(
+                &SoundRef::event(sound.event),
+                CATEGORY_AMBIENT,
+                sound.position.into(),
+                sound.volume,
+                sound.pitch,
+                fastrand::u64(..),
+            );
         }
         game.particle_store
             .tick(&game.chunk_store, game.block_registry.block_state_table());
@@ -5518,6 +5537,7 @@ pub fn update_game(
                     relax_state_one_amount: extras.relax_state_one_amount,
                     hop_elapsed_secs: extras.hop_elapsed_secs,
                     base_tint: extras.base_tint.unwrap_or(WHITE_TINT),
+                    body_translucent: false,
                     eat_anim: extras.eat_anim,
                     stand_anim: extras.stand_anim,
                     feeding_anim: extras.feeding_anim,
@@ -6258,6 +6278,8 @@ pub fn update_game(
                 &level_random,
                 engine_access.as_ref(),
             );
+            let entities = client_entities(game, gfx.renderer.is_first_person());
+            let level = level.with_entity_positions(&entities);
             core.particle_engine.extract(&level, &view)
         };
         gfx.renderer.render_world(
@@ -7068,6 +7090,19 @@ fn slot0_tints(shown: bool) -> [Option<[f32; 4]>; MAX_OVERLAYS] {
 /// (`overlay_tints`, `overlay_variants`).
 fn slot0_overlay(id: u32) -> ([Option<[f32; 4]>; MAX_OVERLAYS], [u32; MAX_OVERLAYS]) {
     (slot0_tints(id != 0), [id.saturating_sub(1), 0, 0, 0, 0])
+}
+
+/// The entities particles look up, with `Player.isScoping` seen through a
+/// first-person camera.
+fn client_entities(game: &GameState, first_person: bool) -> ClientEntities<'_> {
+    ClientEntities {
+        local: LocalPlayerState::new(&game.player, first_person && game.interaction.is_scoping()),
+        living: &game.entity_store,
+        non_living: &game.non_living_store,
+        items: &game.item_entity_store,
+        tracked: &game.entity_positions,
+        tab_list: &game.tab_list,
+    }
 }
 
 /// `EntityGetter.hasNearbyAlivePlayer`'s players.

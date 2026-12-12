@@ -1,16 +1,19 @@
 use std::collections::HashMap;
 
 use pomme_block::BlockState;
-use pomme_registry::builtin::ItemKind;
+use pomme_item::ItemStackData;
 
 use super::BlockStateTable;
 use super::block_colors::BlockColors;
+use super::item_model::{DisplayContext, ItemContext};
 use super::render_assets::BlockRenderView;
-use crate::particle::item_particle_texture;
 use crate::position::BlockPos;
 use crate::renderer::chunk::atlas::{AtlasRegion, AtlasUVMap};
 use crate::renderer::chunk::mesher::BiomeClimate;
+use crate::util::random_source::RandomSource;
 use crate::world::chunk::ChunkStore;
+
+const GROUND: ItemContext = ItemContext::new(DisplayContext::Ground, None);
 
 /// Block particle sprite and tint queries over borrowed CPU resources.
 pub(crate) struct BlockParticleAppearance<'a> {
@@ -44,16 +47,25 @@ impl<'a> BlockParticleAppearance<'a> {
         }
     }
 
-    /// The item atlas sprite an item particle draws; `None` for an item with
-    /// no 2D texture, which vanilla draws as the item atlas's missing sprite.
-    // TODO: vanilla picks the sprite from the stack's item model
-    // (`ItemStackRenderState.pickParticleMaterial`): block items, composite and
-    // component-driven models are not resolved.
-    pub(crate) fn item_sprite(&self, item: ItemKind) -> Option<AtlasRegion> {
-        let texture = item_particle_texture(item);
-        self.atlas
-            .has_region(&texture)
-            .then(|| self.atlas.get_region(&texture))
+    /// `BreakingItemParticle.ItemParticleProvider.getSprite`: the particle
+    /// material of one of the layers `stack` draws on the ground, picked by
+    /// `ItemStackRenderState.pickParticleMaterial`, else the missing sprite.
+    pub(crate) fn item_particle_sprite(
+        &self,
+        stack: &ItemStackData,
+        random: &RandomSource,
+    ) -> AtlasRegion {
+        let layers = self.registry.item_particle_textures(stack, &GROUND);
+        if layers.is_empty() {
+            return self.missing_sprite();
+        }
+        layers[random.next_int(layers.len())]
+            .as_deref()
+            .filter(|texture| self.atlas.has_region(texture))
+            .map_or_else(
+                || self.missing_sprite(),
+                |texture| self.atlas.get_region(texture),
+            )
     }
 
     pub(crate) fn missing_sprite(&self) -> AtlasRegion {

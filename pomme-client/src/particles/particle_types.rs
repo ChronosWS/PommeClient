@@ -11,10 +11,11 @@ use super::item_particle_option::ItemParticleOption;
 use super::power_particle_option::PowerParticleOption;
 use super::registry::{MappedParticleRegistry, ParticleRegistry, ParticleTypeRegistrationError};
 use super::sculk_charge_particle_options::SculkChargeParticleOptions;
+use super::server_particle::{ServerParticle, WireParticleOptions};
 use super::shriek_particle_option::ShriekParticleOption;
 use super::spell_particle_option::SpellParticleOption;
 use super::trail_particle_option::TrailParticleOption;
-use super::types::{ParticleType, SimpleParticleType};
+use super::types::{ParticleOptions, ParticleType, SimpleParticleType};
 use super::vibration_particle_option::VibrationParticleOption;
 use crate::resources::resource_id;
 
@@ -43,6 +44,25 @@ macro_rules! particle_types {
                 )*
                 registry.freeze();
                 Ok(Self { registry, $($name,)* })
+            }
+
+            /// The options of a server-sent particle, or `None` for a type
+            /// this client doesn't register or options its schema rejects.
+            pub(crate) fn create_options(
+                &self,
+                particle: &ServerParticle,
+            ) -> Option<Box<dyn ParticleOptions>> {
+                let name = particle.name()?;
+                $(
+                    if $id.strip_prefix("minecraft:") == Some(name) {
+                        return <$options as WireParticleOptions>::from_wire(
+                            Rc::clone(&self.$name),
+                            &particle.options,
+                        )
+                        .map(|options| Box::new(options) as Box<dyn ParticleOptions>);
+                    }
+                )*
+                None
             }
         }
     };

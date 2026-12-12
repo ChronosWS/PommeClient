@@ -31,6 +31,19 @@ pub fn clamped_lerp(factor: f32, min: f32, max: f32) -> f32 {
     }
 }
 
+/// `java.util.Random.nextGaussian` (Marsaglia polar method), minus the
+/// second-sample cache, over a uniform `[0, 1)` source.
+pub fn next_gaussian_from(mut next_double: impl FnMut() -> f64) -> f64 {
+    loop {
+        let v1 = 2.0 * next_double() - 1.0;
+        let v2 = 2.0 * next_double() - 1.0;
+        let s = v1 * v1 + v2 * v2;
+        if s < 1.0 && s != 0.0 {
+            return v1 * (-2.0 * s.ln() / s).sqrt();
+        }
+    }
+}
+
 /// Vanilla-style shared stream handles, not Java seeded-sequence compatibility.
 pub(crate) mod random_source {
     use std::cell::RefCell;

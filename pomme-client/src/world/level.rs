@@ -32,9 +32,29 @@ pub(crate) enum ParticleStatus {
     Minimal,
 }
 
-/// Vanilla `Level.getEntity(id)`'s `position()`, as far as particles need it.
+/// `SpellParticle.isCloseToScopingPlayer`'s squared range.
+const SCOPING_PLAYER_RANGE_SQR: f64 = 9.0;
+
+/// A `Player` as `PlayerCloudParticle.tick` reads it: `getY` and
+/// `getDeltaMovement().y`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct NearbyPlayer {
+    pub y: f64,
+    pub delta_movement_y: f64,
+}
+
+/// What particles read of the level's entities: `Level.getEntity(id)`'s
+/// `position()`, `getNearestPlayer` and the local player's scoping.
 pub(crate) trait EntityPositions {
     fn entity_position(&self, id: i32) -> Option<DVec3>;
+
+    /// `EntityGetter.getNearestPlayer(x, y, z, range, false)`: the nearest
+    /// non-spectator player strictly within `range`.
+    fn nearest_player(&self, position: DVec3, range: f64) -> Option<NearbyPlayer>;
+
+    /// The local player's eye position while a first-person camera looks
+    /// through its spyglass (`isScoping`).
+    fn scoping_eye_position(&self) -> Option<DVec3>;
 }
 
 /// Scoped world queries and callbacks; never retains a chunk snapshot.
@@ -255,6 +275,18 @@ impl<'a> LevelContext<'a> {
     /// `Level.getEntity(id)` then `Entity.position`.
     pub(crate) fn get_entity_position(&self, id: i32) -> Option<DVec3> {
         self.entity_positions?.entity_position(id)
+    }
+
+    /// `ClientLevel.getNearestPlayer(x, y, z, range, false)`.
+    pub(crate) fn get_nearest_player(&self, position: DVec3, range: f64) -> Option<NearbyPlayer> {
+        self.entity_positions?.nearest_player(position, range)
+    }
+
+    /// `SpellParticle.isCloseToScopingPlayer`.
+    pub(crate) fn is_close_to_scoping_player(&self, position: DVec3) -> bool {
+        self.entity_positions
+            .and_then(|entities| entities.scoping_eye_position())
+            .is_some_and(|eye| is_within_scoping_range(eye, position))
     }
 
     /// The shared level stream, not engine creation randomness.
@@ -592,9 +624,26 @@ fn sample_animation_blocks(
     }
 }
 
+fn is_within_scoping_range(eye: DVec3, position: DVec3) -> bool {
+    eye.distance_squared(position) <= SCOPING_PLAYER_RANGE_SQR
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoping_range_is_three_blocks_inclusive() {
+        let eye = DVec3::new(1.0, 2.0, 3.0);
+        assert!(is_within_scoping_range(
+            eye,
+            eye + DVec3::new(3.0, 0.0, 0.0)
+        ));
+        assert!(!is_within_scoping_range(
+            eye,
+            eye + DVec3::new(3.0, 0.01, 0.0)
+        ));
+    }
 
     #[test]
     fn samples_follow_vanilla_draw_order() {

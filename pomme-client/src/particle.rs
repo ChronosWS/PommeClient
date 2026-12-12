@@ -574,8 +574,8 @@ impl ExplosionEmitter {
 /// `LargeSmokeParticle`'s scale over `SmokeParticle.Provider`'s.
 const LARGE_SMOKE_SCALE: f32 = 2.5;
 
-/// Server-sent particle types pomme implements. `from_id` returning `None`
-/// drops the packet in the network handler, before the event channel.
+/// Particle kinds the legacy store draws, which tracked explosions still use.
+/// `from_id` returning `None` is a particle that store draws nothing for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ServerParticleKind {
     EndRod,
@@ -589,54 +589,7 @@ pub enum ServerParticleKind {
     Explosion,
     /// `ParticleTypes.EXPLOSION_EMITTER`.
     ExplosionEmitter,
-    Heart,
-    AngryVillager,
-    Note,
-    SweepAttack,
-    Crit,
-    EnchantedHit,
-    DamageIndicator,
-    TotemOfUndying,
-    SquidInk,
-    GlowSquidInk,
-    SonicBoom,
-    Snowflake,
-    Soul,
-    SculkSoul,
-    Gust,
-    SmallGust,
-    GustEmitterLarge,
-    GustEmitterSmall,
     Poof,
-    Rain,
-    Ash,
-    WhiteAsh,
-    Spit,
-    BubblePop,
-    CrimsonSpore,
-    WarpedSpore,
-    Dolphin,
-    Glow,
-    Firefly,
-    Nautilus,
-    VaultConnection,
-    OminousSpawning,
-    DrippingDripstoneLava,
-    DrippingDripstoneWater,
-    FallingDripstoneLava,
-    FallingDripstoneWater,
-    FallingNectar,
-    PauseMobGrowth,
-    ResetMobGrowth,
-    DustPlume,
-    CherryLeaves,
-    PaleOakLeaves,
-    Firework,
-    SculkChargePop,
-    Fishing,
-    NoxiousGas,
-    TrialSpawnerDetection,
-    TrialSpawnerDetectionOminous,
 }
 
 impl ServerParticleKind {
@@ -651,54 +604,7 @@ impl ServerParticleKind {
             27 => Some(Self::EndRod),
             29 => Some(Self::ExplosionEmitter),
             30 => Some(Self::Explosion),
-            0 => Some(Self::AngryVillager),
-            55 => Some(Self::Heart),
-            68 => Some(Self::Note),
-            77 => Some(Self::SweepAttack),
-            13 => Some(Self::Crit),
-            25 => Some(Self::EnchantedHit),
-            14 => Some(Self::DamageIndicator),
-            78 => Some(Self::TotemOfUndying),
-            76 => Some(Self::SquidInk),
-            109 => Some(Self::GlowSquidInk),
-            35 => Some(Self::SonicBoom),
-            104 => Some(Self::Snowflake),
-            51 => Some(Self::Soul),
-            47 => Some(Self::SculkSoul),
-            31 => Some(Self::Gust),
-            32 => Some(Self::SmallGust),
-            33 => Some(Self::GustEmitterLarge),
-            34 => Some(Self::GustEmitterSmall),
             69 => Some(Self::Poof),
-            71 => Some(Self::Rain),
-            94 => Some(Self::Ash),
-            102 => Some(Self::WhiteAsh),
-            75 => Some(Self::Spit),
-            82 => Some(Self::BubblePop),
-            95 => Some(Self::CrimsonSpore),
-            96 => Some(Self::WarpedSpore),
-            86 => Some(Self::Dolphin),
-            110 => Some(Self::Glow),
-            126 => Some(Self::Firefly),
-            85 => Some(Self::Nautilus),
-            120 => Some(Self::VaultConnection),
-            122 => Some(Self::OminousSpawning),
-            105 => Some(Self::DrippingDripstoneLava),
-            107 => Some(Self::DrippingDripstoneWater),
-            106 => Some(Self::FallingDripstoneLava),
-            108 => Some(Self::FallingDripstoneWater),
-            92 => Some(Self::FallingNectar),
-            60 => Some(Self::PauseMobGrowth),
-            61 => Some(Self::ResetMobGrowth),
-            117 => Some(Self::DustPlume),
-            5 => Some(Self::NoxiousGas),
-            41 => Some(Self::CherryLeaves),
-            42 => Some(Self::PaleOakLeaves),
-            37 => Some(Self::Firework),
-            49 => Some(Self::SculkChargePop),
-            38 => Some(Self::Fishing),
-            118 => Some(Self::TrialSpawnerDetection),
-            119 => Some(Self::TrialSpawnerDetectionOminous),
             _ => None,
         }
     }
@@ -893,35 +799,6 @@ impl ParticleStore {
         }
     }
 
-    /// Vanilla `ClientPacketListener.handleParticleEvent`: count 0 is a
-    /// single directional particle (velocity = dist * max_speed), otherwise a
-    /// gaussian scatter of `count` particles around the position.
-    #[allow(clippy::too_many_arguments)]
-    pub fn add_particles_from_packet(
-        &mut self,
-        kind: ServerParticleKind,
-        override_limiter: bool,
-        pos: DVec3,
-        dist: DVec3,
-        max_speed: f64,
-        count: u32,
-        camera_pos: DVec3,
-    ) {
-        if count == 0 {
-            self.add_server_particle(kind, override_limiter, pos, dist * max_speed, camera_pos);
-            return;
-        }
-        for _ in 0..count {
-            let scatter = dvec3(
-                next_gaussian() * dist.x,
-                next_gaussian() * dist.y,
-                next_gaussian() * dist.z,
-            );
-            let vel = dvec3(next_gaussian(), next_gaussian(), next_gaussian()) * max_speed;
-            self.add_server_particle(kind, override_limiter, pos + scatter, vel, camera_pos);
-        }
-    }
-
     /// `BaseSpawner.clientTick`'s and `LevelEventHandler` case 2004's pair of
     /// smoke and flame at `pos`.
     pub fn add_spawner_particles(&mut self, pos: DVec3, camera_pos: DVec3) {
@@ -967,8 +844,6 @@ impl ParticleStore {
             ServerParticleKind::ExplosionEmitter => {
                 self.pending_emitters.push(ExplosionEmitter { pos, age: 0 })
             }
-            // The legacy store has no provider for canonical-only kinds.
-            _ => {}
         }
     }
 
@@ -1091,17 +966,9 @@ fn beyond_particle_range(camera_pos: DVec3, pos: DVec3) -> bool {
     camera_pos.distance_squared(pos) > 1024.0
 }
 
-/// `java.util.Random.nextGaussian` (Marsaglia polar method), minus the
-/// second-sample cache.
+/// `java.util.Random.nextGaussian` from the global stream.
 pub(crate) fn next_gaussian() -> f64 {
-    loop {
-        let v1 = 2.0 * fastrand::f64() - 1.0;
-        let v2 = 2.0 * fastrand::f64() - 1.0;
-        let s = v1 * v1 + v2 * v2;
-        if s < 1.0 && s != 0.0 {
-            return v1 * (-2.0 * s.ln() / s).sqrt();
-        }
-    }
+    crate::util::next_gaussian_from(fastrand::f64)
 }
 
 /// The velocity vanilla throws item crumbs with: a small random push up and

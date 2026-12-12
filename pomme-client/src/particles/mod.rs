@@ -42,6 +42,7 @@ pub(crate) mod render;
 mod resources;
 mod runtime;
 pub(crate) mod sculk_charge_particle_options;
+pub(crate) mod server_particle;
 pub(crate) mod shriek_particle_option;
 mod single_quad_particle;
 pub(crate) mod spell_particle_option;
@@ -49,7 +50,9 @@ pub(crate) mod trail_particle_option;
 pub(crate) mod types;
 pub(crate) mod vibration_particle_option;
 
-pub(crate) use self::builtin::{TerrainParticle, register_builtin_providers};
+pub(crate) use self::builtin::{
+    FireworkSounds, TerrainParticle, create_fireworks, register_builtin_providers,
+};
 pub(crate) use self::particle_types::ParticleTypes;
 #[allow(
     unused_imports,

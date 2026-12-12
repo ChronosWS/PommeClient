@@ -48,10 +48,6 @@ impl ParticleGroup for ElderGuardianParticleGroup {
         self.particles.len()
     }
 
-    /// TODO: `ElderGuardianParticleGroup.State.submit` is not drawn: the
-    /// renderer must submit the `GuardianParticleModel` (the elder guardian
-    /// layer with `entityCutout`, textured as an `entityTranslucent` elder
-    /// guardian, full-bright, no overlay) with each pose and color.
     fn extract_render_state(
         &self,
         _world: &LevelContext<'_>,

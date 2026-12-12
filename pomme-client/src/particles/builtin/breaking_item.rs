@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
+use pomme_item::ItemStackData;
 use pomme_registry::builtin::ItemKind;
 
 use super::super::item_particle_option::ItemParticleOption;
@@ -80,34 +81,17 @@ impl SingleQuadParticle for BreakingItemParticle {
     }
 }
 
-/// `ItemParticleProvider.getSprite`: the item's particle sprite and its layer,
-/// drawing the layer pick from the engine stream like vanilla.
-fn item_sprite(
-    world: &LevelContext<'_>,
-    item: ItemKind,
-    random: &RandomSource,
-) -> (AtlasRegion, ParticleLayer) {
-    let appearance = world.block_particle_appearance();
-    match appearance.item_sprite(item) {
-        Some(sprite) => {
-            random.next_int(1);
-            (sprite, ParticleLayer::by_item_sprite(sprite.translucent))
-        }
-        None => {
-            let sprite = appearance.missing_sprite();
-            (sprite, ParticleLayer::by_item_sprite(sprite.translucent))
-        }
-    }
-}
-
 fn new_item_particle(
     world: &LevelContext<'_>,
-    item: ItemKind,
+    item: &ItemStackData,
     position: DVec3,
     auxiliary: Option<DVec3>,
     random: &RandomSource,
 ) -> ParticleRef {
-    let (sprite, layer) = item_sprite(world, item, random);
+    let sprite = world
+        .block_particle_appearance()
+        .item_particle_sprite(item, random);
+    let layer = ParticleLayer::by_item_sprite(sprite.translucent);
     let particle = match auxiliary {
         Some(auxiliary) => BreakingItemParticle::with_velocity(position, auxiliary, sprite, layer),
         None => BreakingItemParticle::new(position, sprite, layer),
@@ -152,6 +136,10 @@ impl FixedItemProvider {
     pub(super) const SNOWBALL: Self = Self {
         item: ItemKind::Snowball,
     };
+
+    fn stack(&self) -> ItemStackData {
+        ItemStackData::new(self.item, 1)
+    }
 }
 
 impl ParticleProvider<SimpleParticleType> for FixedItemProvider {
@@ -163,7 +151,13 @@ impl ParticleProvider<SimpleParticleType> for FixedItemProvider {
         _auxiliary: DVec3,
         random: &RandomSource,
     ) -> Option<ParticleRef> {
-        Some(new_item_particle(world, self.item, position, None, random))
+        Some(new_item_particle(
+            world,
+            &self.stack(),
+            position,
+            None,
+            random,
+        ))
     }
 }
 
@@ -212,8 +206,8 @@ mod tests {
 
     #[test]
     fn fixed_providers_use_their_items() {
-        assert_eq!(FixedItemProvider::SLIME.item, ItemKind::SlimeBall);
-        assert_eq!(FixedItemProvider::COBWEB.item, ItemKind::Cobweb);
-        assert_eq!(FixedItemProvider::SNOWBALL.item, ItemKind::Snowball);
+        assert_eq!(FixedItemProvider::SLIME.stack().kind, ItemKind::SlimeBall);
+        assert_eq!(FixedItemProvider::COBWEB.stack().kind, ItemKind::Cobweb);
+        assert_eq!(FixedItemProvider::SNOWBALL.stack().kind, ItemKind::Snowball);
     }
 }

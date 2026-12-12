@@ -2,6 +2,7 @@
 
 use glam::{DVec3, Mat4, Quat, Vec3};
 
+use super::argb;
 use crate::renderer::camera::CameraFrustum;
 
 /// Engine grouping, unrelated to atlas selection or a provider's Rust type.
@@ -105,6 +106,18 @@ pub struct QuadParticleRenderState {
 pub struct ElderGuardianParticleRenderState {
     pub pose: Mat4,
     pub color: u32,
+}
+
+impl ElderGuardianParticleRenderState {
+    /// The packed ARGB colour as straight RGBA.
+    pub fn tint(&self) -> [f32; 4] {
+        [
+            argb::red(self.color),
+            argb::green(self.color),
+            argb::blue(self.color),
+            argb::alpha(self.color),
+        ]
+    }
 }
 
 /// Owned CPU frame. Item pickup states and GPU submission are deferred; this
