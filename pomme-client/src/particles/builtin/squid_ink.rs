@@ -60,20 +60,19 @@ impl Particle for SquidInkParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.super_tick(context);
+        if self.state.removed {
+            return;
+        }
         self.set_sprite_from_age(&*Rc::clone(&self.sprites));
-        // SimpleAnimatedParticle updates alpha even on the expiration tick.
         if self.state.age > self.state.lifetime / 2 {
             self.quad.alpha = 1.0
                 - (self.state.age as f32 - (self.state.lifetime / 2) as f32)
                     / self.state.lifetime as f32;
         }
-        if !self.state.removed
-            && context
-                .block_state_table()
-                .block_state_data(
-                    context.get_block_state(BlockPos::containing(self.state.position)),
-                )
-                .is_air()
+        if context
+            .block_state_table()
+            .block_state_data(context.get_block_state(BlockPos::containing(self.state.position)))
+            .is_air()
         {
             self.state.velocity.y -= f64::from(0.0074_f32);
         }
