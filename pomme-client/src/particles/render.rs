@@ -1,6 +1,6 @@
 //! Owned extraction values, not GPU pipelines or simulation storage.
 
-use glam::{DVec3, Quat, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec3};
 
 use crate::renderer::camera::CameraFrustum;
 
@@ -70,6 +70,13 @@ pub struct ParticleLight {
     pub sky: u8,
 }
 
+impl ParticleLight {
+    pub const FULL_BRIGHT: Self = Self {
+        block: 240,
+        sky: 240,
+    };
+}
+
 pub struct ParticleView<'a> {
     pub position: DVec3,
     pub rotation: Quat,
@@ -93,9 +100,17 @@ pub struct QuadParticleRenderState {
     pub layer: ParticleLayer,
 }
 
-/// Owned CPU frame. Specialized entity/model states and GPU submission are
-/// deferred; this is not an empty stand-in for those unsupported routes.
+/// One `ElderGuardianParticleGroup.ElderGuardianParticleRenderState`: the
+/// model's pose from the camera and the packed ARGB tint.
+pub struct ElderGuardianParticleRenderState {
+    pub pose: Mat4,
+    pub color: u32,
+}
+
+/// Owned CPU frame. Item pickup states and GPU submission are deferred; this
+/// is not an empty stand-in for those unsupported routes.
 #[derive(Default)]
 pub struct ParticlesRenderState {
     pub quads: Vec<QuadParticleRenderState>,
+    pub elder_guardians: Vec<ElderGuardianParticleRenderState>,
 }

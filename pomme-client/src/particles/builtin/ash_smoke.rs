@@ -5,7 +5,10 @@ use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{Particle, ParticleState, particle_impl, randomized_motion};
+use super::super::geyser_base_particle_options::GeyserBaseParticleOptions;
+use super::super::particle::{
+    Particle, ParticleState, centered_random, particle_impl, randomized_motion,
+};
 use super::super::particle_provider::SpriteRegistration;
 use super::super::render::ParticleLayer;
 use super::super::resources::sprite_set::SpriteSet;
@@ -13,6 +16,7 @@ use super::super::single_quad_particle::{
     QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
+use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[derive(Clone, Copy)]
@@ -74,6 +78,14 @@ const NOXIOUS_GAS_SETTINGS: AshSmokeSettings = AshSmokeSettings {
     gravity: -0.02,
     has_physics: true,
 };
+
+const GEYSER_BASE_BURST_IMPULSE_FACTOR: f32 = 0.25;
+const GEYSER_BASE_SIZE: f32 = 3.0;
+const GEYSER_BASE_SIZE_FACTOR: f32 = 0.125;
+const GEYSER_BASE_SPAWN_OFFSET_Y: f32 = 0.2;
+const GEYSER_BASE_SPAWN_SPREAD: f32 = 0.5;
+const GEYSER_BASE_MAX_LIFETIME: f32 = 25.0;
+const GEYSER_BASE_FRICTION: f32 = 0.725;
 
 const WHITE_ASH_COLOR: [f32; 3] = [186.0 / 255.0, 177.0 / 255.0, 194.0 / 255.0];
 
@@ -138,6 +150,34 @@ impl BaseAshSmokeParticle {
         let color_shift = random.f32() * 0.2;
         particle.quad.color = WHITE_ASH_COLOR.map(|channel| channel - color_shift);
         particle.variant = AshSmokeVariant::DustPlume;
+        particle
+    }
+
+    fn geyser_base(
+        position: DVec3,
+        auxiliary: DVec3,
+        water_blocks: i32,
+        burst_impulse_base: f32,
+        sprites: &Rc<dyn SpriteSet>,
+        level_random: &RandomSource,
+    ) -> Self {
+        let burst_impulse =
+            burst_impulse_base + GEYSER_BASE_BURST_IMPULSE_FACTOR * water_blocks as f32;
+        let size = GEYSER_BASE_SIZE + GEYSER_BASE_SIZE_FACTOR * water_blocks as f32;
+        let settings = AshSmokeSettings {
+            direction: [burst_impulse; 3],
+            color_random: 0.0,
+            max_lifetime: 0,
+            gravity: 0.0,
+            has_physics: true,
+        };
+        let mut random = fastrand::Rng::new();
+        let mut particle = Self::new(position, auxiliary, size, sprites, &settings, &mut random);
+        particle.state.friction = GEYSER_BASE_FRICTION;
+        particle.quad.color = [1.0; 3];
+        particle.state.velocity.y = particle.state.velocity.y.abs();
+        let lifetime_factor = 0.8 + 0.2 * level_random.next_float();
+        particle.state.lifetime = (GEYSER_BASE_MAX_LIFETIME * lifetime_factor) as u32;
         particle
     }
 
@@ -247,7 +287,65 @@ pub(in crate::particles) const DUST_PLUME: AshSmokeRegistration =
         BaseAshSmokeParticle::dust_plume(position, auxiliary, sprites)
     });
 
+pub(in crate::particles) const GEYSER_BASE: SpriteRegistration<
+    GeyserBaseParticleOptions,
+    BaseAshSmokeParticle,
+> = SpriteRegistration::new(|sprites, options, world, position, auxiliary, random| {
+    let random_x = position.x + f64::from(centered_random(random, GEYSER_BASE_SPAWN_SPREAD));
+    let random_y = position.y
+        + f64::from(centered_random(random, GEYSER_BASE_SPAWN_SPREAD))
+        + f64::from(GEYSER_BASE_SPAWN_OFFSET_Y);
+    let random_z = position.z + f64::from(centered_random(random, GEYSER_BASE_SPAWN_SPREAD));
+    BaseAshSmokeParticle::geyser_base(
+        DVec3::new(random_x, random_y, random_z),
+        auxiliary,
+        options.water_blocks(),
+        options.burst_impulse_base(),
+        sprites,
+        world.get_random(),
+    )
+});
+
 pub(in crate::particles) const NOXIOUS_GAS: AshSmokeRegistration =
     SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
         BaseAshSmokeParticle::noxious_gas(position, auxiliary, sprites)
     });
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::fixed_sprites;
+    use super::*;
+
+    fn geyser_base(water_blocks: i32, burst_impulse_base: f32) -> BaseAshSmokeParticle {
+        BaseAshSmokeParticle::geyser_base(
+            DVec3::ZERO,
+            DVec3::new(0.0, 0.5, 0.0),
+            water_blocks,
+            burst_impulse_base,
+            &fixed_sprites(),
+            &RandomSource::new(),
+        )
+    }
+
+    #[test]
+    fn geyser_base_overrides_the_ash_smoke_defaults() {
+        let particle = geyser_base(2, 1.5);
+        assert_eq!(particle.state.friction, 0.725);
+        assert_eq!(particle.quad.color, [1.0; 3]);
+        assert!(particle.state.has_physics);
+        assert!(particle.state.speed_up_when_y_motion_is_blocked);
+        assert_eq!(particle.state.gravity, 0.0);
+        assert!(particle.state.velocity.y >= 0.0);
+        assert!((20..=25).contains(&particle.state.lifetime));
+    }
+
+    #[test]
+    fn geyser_base_grows_with_the_water_blocks() {
+        let small = geyser_base(1, 1.5);
+        let large = geyser_base(5, 1.5);
+        assert!(small.quad.quad_size >= 0.1 * 0.75 * (3.0 + 0.125));
+        assert!(small.quad.quad_size < 0.2 * 0.75 * (3.0 + 0.125));
+        assert!(large.quad.quad_size >= 0.1 * 0.75 * (3.0 + 0.125 * 5.0));
+        assert!(large.quad.quad_size < 0.2 * 0.75 * (3.0 + 0.125 * 5.0));
+    }
+}

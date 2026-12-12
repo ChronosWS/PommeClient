@@ -28,11 +28,14 @@ mod builtin;
 pub(crate) mod color_particle_option;
 pub(crate) mod dust_color_transition_options;
 pub(crate) mod dust_particle_options;
+pub(crate) mod geyser_base_particle_options;
+pub(crate) mod geyser_particle_options;
 pub(crate) mod item_particle_option;
 mod particle;
 pub(crate) mod particle_engine_access;
 mod particle_provider;
 mod particle_types;
+pub(crate) mod position_source;
 pub(crate) mod power_particle_option;
 mod registry;
 pub(crate) mod render;
@@ -42,7 +45,9 @@ pub(crate) mod sculk_charge_particle_options;
 pub(crate) mod shriek_particle_option;
 mod single_quad_particle;
 pub(crate) mod spell_particle_option;
+pub(crate) mod trail_particle_option;
 pub(crate) mod types;
+pub(crate) mod vibration_particle_option;
 
 pub(crate) use self::builtin::{TerrainParticle, register_builtin_providers};
 pub(crate) use self::particle_types::ParticleTypes;
@@ -56,14 +61,17 @@ pub use self::{
     particle_provider::ParticleProvider,
     registry::{MappedParticleRegistry, ParticleRegistry, ParticleTypeRegistrationError},
     render::{
-        ParticleFacing, ParticleLayer, ParticleLight, ParticleRenderType, ParticleView,
-        ParticlesRenderState, QuadParticleRenderState,
+        ElderGuardianParticleRenderState, ParticleFacing, ParticleLayer, ParticleLight,
+        ParticleRenderType, ParticleView, ParticlesRenderState, QuadParticleRenderState,
     },
     resources::{
         MappedParticleResources, ParticleAtlasSprites, ParticleDescription, ParticleResources,
         PreparedParticleDescriptions, SpriteParticleRegistration, SpriteSet,
     },
-    runtime::{NoRenderParticleGroup, ParticleEngine, ParticleGroup, QuadParticleGroup},
+    runtime::{
+        ElderGuardianParticleGroup, NoRenderParticleGroup, ParticleEngine, ParticleGroup,
+        QuadParticleGroup,
+    },
     single_quad_particle::SingleQuadParticle,
     types::{
         ParticleLimit, ParticleOptions, ParticleType, ParticleTypeInfo, SimpleParticleType,

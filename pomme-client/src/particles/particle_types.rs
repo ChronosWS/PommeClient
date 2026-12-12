@@ -5,13 +5,17 @@ use super::block_particle_option::BlockParticleOption;
 use super::color_particle_option::ColorParticleOption;
 use super::dust_color_transition_options::DustColorTransitionOptions;
 use super::dust_particle_options::DustParticleOptions;
+use super::geyser_base_particle_options::GeyserBaseParticleOptions;
+use super::geyser_particle_options::GeyserParticleOptions;
 use super::item_particle_option::ItemParticleOption;
 use super::power_particle_option::PowerParticleOption;
 use super::registry::{MappedParticleRegistry, ParticleRegistry, ParticleTypeRegistrationError};
 use super::sculk_charge_particle_options::SculkChargeParticleOptions;
 use super::shriek_particle_option::ShriekParticleOption;
 use super::spell_particle_option::SpellParticleOption;
+use super::trail_particle_option::TrailParticleOption;
 use super::types::{ParticleType, SimpleParticleType};
+use super::vibration_particle_option::VibrationParticleOption;
 use crate::resources::resource_id;
 
 macro_rules! particle_types {
@@ -166,4 +170,11 @@ particle_types! {
     fishing: SimpleParticleType = "minecraft:fishing", false;
     trial_spawner_detection: SimpleParticleType = "minecraft:trial_spawner_detection", true;
     trial_spawner_detection_ominous: SimpleParticleType = "minecraft:trial_spawner_detection_ominous", true;
+    geyser: GeyserParticleOptions = "minecraft:geyser", true;
+    geyser_base: GeyserBaseParticleOptions = "minecraft:geyser_base", true;
+    geyser_poof: GeyserBaseParticleOptions = "minecraft:geyser_poof", true;
+    geyser_plume: GeyserParticleOptions = "minecraft:geyser_plume", true;
+    elder_guardian: SimpleParticleType = "minecraft:elder_guardian", true;
+    vibration: VibrationParticleOption = "minecraft:vibration", true;
+    trail: TrailParticleOption = "minecraft:trail", false;
 }

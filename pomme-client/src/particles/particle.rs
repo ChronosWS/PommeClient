@@ -10,6 +10,7 @@ use super::render::{ParticleLight, ParticleRenderType};
 use super::single_quad_particle::SingleQuadParticle;
 use super::types::ParticleLimit;
 use crate::physics::aabb::Aabb;
+use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 /// Proposed Java-reference bridge, not a final storage/performance framework.
@@ -94,6 +95,15 @@ impl ParticleState {
         let age = self.age;
         self.age += 1;
         age < self.lifetime
+    }
+
+    /// The homing step of `VibrationSignalParticle` and `TrailParticle`: each
+    /// tick moves the particle `1 / ticksRemaining` of the way to the target,
+    /// which is infinite on the last tick as in vanilla.
+    pub fn lerp_towards(&mut self, target: DVec3) {
+        let ticks_remaining = i64::from(self.lifetime) - i64::from(self.age);
+        let alpha = 1.0 / ticks_remaining as f64;
+        self.position += (target - self.position) * alpha;
     }
 
     /// `Particle.move`.
@@ -286,6 +296,19 @@ macro_rules! particle_impl {
     (quad_without_scale) => {
         $crate::particles::particle::particle_impl!(@quad);
     };
+    (elder_guardians) => {
+        $crate::particles::particle::particle_impl!(@common);
+
+        fn as_single_quad(
+            &self,
+        ) -> Option<&dyn $crate::particles::single_quad_particle::SingleQuadParticle> {
+            None
+        }
+
+        fn get_group(&self) -> $crate::particles::render::ParticleRenderType {
+            $crate::particles::render::ParticleRenderType::ElderGuardians
+        }
+    };
     (no_render) => {
         $crate::particles::particle::particle_impl!(@common);
 
@@ -334,6 +357,12 @@ pub(super) fn move_without_collision(bounds: &mut Aabb, position: &mut DVec3, di
         bounds.min.y,
         (bounds.min.z + bounds.max.z) / 2.0,
     );
+}
+
+/// `(random.nextFloat() - 0.5F) * spread`, the centered jitter the geyser
+/// providers and plume spray draw.
+pub(super) fn centered_random(random: &RandomSource, spread: f32) -> f32 {
+    (random.next_float() - 0.5) * spread
 }
 
 pub(super) fn randomized_motion(random: &mut fastrand::Rng, auxiliary: DVec3) -> DVec3 {

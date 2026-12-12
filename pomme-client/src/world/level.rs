@@ -32,6 +32,11 @@ pub(crate) enum ParticleStatus {
     Minimal,
 }
 
+/// Vanilla `Level.getEntity(id)`'s `position()`, as far as particles need it.
+pub(crate) trait EntityPositions {
+    fn entity_position(&self, id: i32) -> Option<DVec3>;
+}
+
 /// Scoped world queries and callbacks; never retains a chunk snapshot.
 /// Camera, particle status, the persistent level random stream and the
 /// canonical particle engine's creation services are required at construction.
@@ -43,6 +48,7 @@ pub struct LevelContext<'a> {
     pub(crate) particle_status: ParticleStatus,
     pub(crate) random: &'a RandomSource,
     pub(crate) particle_access: &'a dyn ParticleEngineAccess,
+    entity_positions: Option<&'a dyn EntityPositions>,
 }
 
 impl<'a> LevelContext<'a> {
@@ -63,6 +69,7 @@ impl<'a> LevelContext<'a> {
             particle_status,
             random,
             particle_access,
+            entity_positions: None,
         }
     }
 
@@ -237,6 +244,17 @@ impl<'a> LevelContext<'a> {
     /// this context mutably to the engine after this getter returns.
     pub(crate) fn particle_engine(&self) -> &'a dyn ParticleEngineAccess {
         self.particle_access
+    }
+
+    /// Without a lookup, no entity resolves, as before the entity exists.
+    pub(crate) fn with_entity_positions(mut self, entities: &'a dyn EntityPositions) -> Self {
+        self.entity_positions = Some(entities);
+        self
+    }
+
+    /// `Level.getEntity(id)` then `Entity.position`.
+    pub(crate) fn get_entity_position(&self, id: i32) -> Option<DVec3> {
+        self.entity_positions?.entity_position(id)
     }
 
     /// The shared level stream, not engine creation randomness.

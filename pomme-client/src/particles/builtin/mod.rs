@@ -17,6 +17,7 @@ mod crit;
 mod dragon_breath;
 mod drip;
 mod dust;
+mod elder_guardian;
 mod end_rod;
 mod explode;
 mod falling_dust;
@@ -26,6 +27,8 @@ mod firework_spark;
 mod flame;
 mod fly_straight_towards;
 mod fly_towards_position;
+mod geyser_eruption;
+mod geyser_plume;
 mod glow;
 mod gust;
 mod gust_seed;
@@ -53,12 +56,16 @@ mod terrain;
 #[cfg(test)]
 mod test_support;
 mod totem;
+mod trail;
 mod trial_spawner_detection;
+mod vibration_signal;
 mod wake;
 mod water_drop;
 
 pub(super) use self::ash_smoke::SMOKE;
-use self::ash_smoke::{ASH, DUST_PLUME, LARGE_SMOKE, NOXIOUS_GAS, WHITE_ASH, WHITE_SMOKE};
+use self::ash_smoke::{
+    ASH, DUST_PLUME, GEYSER_BASE, LARGE_SMOKE, NOXIOUS_GAS, WHITE_ASH, WHITE_SMOKE,
+};
 use self::attack_sweep::ATTACK_SWEEP;
 use self::block_marker::BlockMarkerProvider;
 use self::breaking_item::{FixedItemProvider, ItemProvider, SULFUR_CUBE};
@@ -75,6 +82,7 @@ use self::drip::{
     dripstone_fall_water,
 };
 use self::dust::{DUST, DUST_COLOR_TRANSITION};
+use self::elder_guardian::ElderGuardianProvider;
 pub(super) use self::end_rod::END_ROD;
 use self::explode::EXPLODE;
 use self::falling_dust::FallingDustParticleRegistration;
@@ -85,6 +93,8 @@ pub use self::flame::FlameParticle;
 pub(super) use self::flame::{FLAME, SMALL_FLAME};
 use self::fly_straight_towards::OMINOUS_SPAWNING;
 use self::fly_towards_position::{ENCHANT, NAUTILUS, VAULT_CONNECTION};
+use self::geyser_eruption::GeyserEruptionProvider;
+use self::geyser_plume::GEYSER_PLUME;
 use self::glow::{GLOW, SCRAPE, WAX_OFF, WAX_ON};
 use self::gust::{GUST, SMALL_GUST};
 use self::gust_seed::GustSeedProvider;
@@ -109,7 +119,9 @@ use self::suspended_town::{DOLPHIN, HAPPY_VILLAGER, SUSPENDED_TOWN};
 pub(crate) use self::terrain::TerrainParticle;
 use self::terrain::{CrumblingProvider, DustPillarProvider, TerrainProvider};
 use self::totem::TOTEM;
+use self::trail::TRAIL;
 use self::trial_spawner_detection::TRIAL_SPAWNER_DETECTION;
+use self::vibration_signal::VIBRATION;
 use self::wake::WAKE;
 use self::water_drop::SPLASH;
 
@@ -274,5 +286,22 @@ pub(crate) fn register_builtin_providers(
         noxious_gas => NOXIOUS_GAS,
         trial_spawner_detection => TRIAL_SPAWNER_DETECTION,
         trial_spawner_detection_ominous => TRIAL_SPAWNER_DETECTION,
+        geyser_base => GEYSER_BASE,
+        geyser_poof => GEYSER_BASE,
+        geyser_plume => GEYSER_PLUME,
+        vibration => VIBRATION,
+        trail => TRAIL,
     }
+    resources.register(
+        Rc::clone(&types.geyser),
+        Rc::new(GeyserEruptionProvider::new(
+            Rc::clone(&types.geyser_plume),
+            Rc::clone(&types.geyser_base),
+            Rc::clone(&types.geyser_poof),
+        )),
+    );
+    resources.register(
+        Rc::clone(&types.elder_guardian),
+        Rc::new(ElderGuardianProvider),
+    );
 }
