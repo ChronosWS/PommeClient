@@ -195,6 +195,11 @@ impl Fluid {
     pub fn height(&self) -> f32 {
         self.amount as f32 / 9.0
     }
+
+    /// Vanilla `FluidState.isSourceOfType`.
+    pub fn is_source_of(&self, kind: FluidKind) -> bool {
+        self.kind == kind && self.amount == 8 && !self.falling
+    }
 }
 
 /// Vanilla `FluidStateModelSet`'s models: the sprites a fluid draws with.

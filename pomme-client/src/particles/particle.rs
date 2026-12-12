@@ -201,6 +201,15 @@ pub trait Particle: Any {
     fn set_velocity(&mut self, velocity: DVec3) {
         self.state_mut().velocity = velocity;
     }
+    /// `Particle.setPower`.
+    fn set_power(&mut self, power: f32) {
+        let base_y = f64::from(0.1_f32);
+        let power = f64::from(power);
+        let velocity = &mut self.state_mut().velocity;
+        velocity.x *= power;
+        velocity.y = (velocity.y - base_y) * power + base_y;
+        velocity.z *= power;
+    }
     fn get_age(&self) -> u32 {
         self.state().age
     }

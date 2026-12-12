@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use glam::Vec3;
 
+use super::argb;
 use super::types::{ParticleType, TypedParticleOptions};
 
 pub(crate) struct DustColorTransitionOptions {
@@ -43,11 +44,7 @@ impl DustColorTransitionOptions {
     }
 
     fn rgb(color: u32) -> Vec3 {
-        Vec3::new(
-            ((color >> 16) & 0xFF) as f32 / 255.0,
-            ((color >> 8) & 0xFF) as f32 / 255.0,
-            (color & 0xFF) as f32 / 255.0,
-        )
+        Vec3::new(argb::red(color), argb::green(color), argb::blue(color))
     }
 }
 

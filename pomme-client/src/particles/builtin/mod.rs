@@ -7,6 +7,7 @@ use super::resources::{MappedParticleResources, ParticleResources};
 
 mod ash_smoke;
 mod attack_sweep;
+mod bubble;
 mod bubble_column;
 mod bubble_pop;
 mod campfire_smoke;
@@ -31,17 +32,22 @@ mod huge_explosion;
 mod huge_explosion_seed;
 mod lava;
 mod note;
+mod noxious_gas_cloud;
+mod player_cloud;
 mod portal;
 mod sculk_charge_pop;
 mod simple_vertical;
 mod snowflake;
 mod soul;
+mod spell;
 mod spit;
 mod squid_ink;
 mod sulfur_bubble;
 mod suspended;
 mod suspended_town;
 mod terrain;
+#[cfg(test)]
+mod test_support;
 mod totem;
 mod trial_spawner_detection;
 mod wake;
@@ -50,6 +56,7 @@ mod water_drop;
 pub(super) use self::ash_smoke::SMOKE;
 use self::ash_smoke::{ASH, DUST_PLUME, LARGE_SMOKE, NOXIOUS_GAS, WHITE_ASH, WHITE_SMOKE};
 use self::attack_sweep::ATTACK_SWEEP;
+use self::bubble::BUBBLE;
 use self::bubble_column::{BUBBLE_COLUMN_UP, WATER_CURRENT_DOWN};
 use self::bubble_pop::BUBBLE_POP;
 use self::campfire_smoke::{COSY, SIGNAL};
@@ -65,7 +72,7 @@ use self::dust::{DUST, DUST_COLOR_TRANSITION};
 pub(super) use self::end_rod::END_ROD;
 use self::explode::EXPLODE;
 use self::falling_dust::FallingDustParticleRegistration;
-use self::falling_leaves::{CHERRY, PALE_OAK};
+use self::falling_leaves::{CHERRY, PALE_OAK, POPLAR, TINTED};
 use self::firefly::FIREFLY;
 use self::firework_spark::SPARK;
 pub use self::flame::FlameParticle;
@@ -80,9 +87,12 @@ use self::huge_explosion::HUGE_EXPLOSION;
 use self::huge_explosion_seed::HugeExplosionSeedProvider;
 use self::lava::lava_particle;
 use self::note::NOTE;
+use self::noxious_gas_cloud::NoxiousGasCloudProvider;
+use self::player_cloud::{CLOUD, SNEEZE};
 use self::portal::{PORTAL, REVERSE_PORTAL};
 use self::sculk_charge_pop::SCULK_CHARGE_POP;
 use self::simple_vertical::{PAUSE_MOB_GROWTH, RESET_MOB_GROWTH};
+use self::spell::{INSTANT_EFFECT, MOB_EFFECT, SPELL, WITCH};
 use self::spit::SPIT;
 use self::squid_ink::{GLOW_SQUID_INK, SQUID_INK};
 use self::sulfur_bubble::SULFUR_BUBBLE;
@@ -108,6 +118,10 @@ pub(crate) fn register_builtin_providers(
     sprites! {
         cherry_leaves => CHERRY,
         pale_oak_leaves => PALE_OAK,
+        red_poplar_leaves => POPLAR,
+        orange_poplar_leaves => POPLAR,
+        yellow_poplar_leaves => POPLAR,
+        tinted_leaves => TINTED,
         firework => SPARK,
         sculk_charge_pop => SCULK_CHARGE_POP,
         fishing => WAKE,
@@ -120,6 +134,16 @@ pub(crate) fn register_builtin_providers(
         soul_fire_flame => FLAME,
         copper_fire_flame => FLAME,
         end_rod => END_ROD,
+        cloud => CLOUD,
+        sneeze => SNEEZE,
+        entity_effect => MOB_EFFECT,
+        effect => INSTANT_EFFECT,
+        instant_effect => INSTANT_EFFECT,
+        infested => SPELL,
+        raid_omen => SPELL,
+        trial_omen => SPELL,
+        witch => WITCH,
+        bubble => BUBBLE,
     }
     resources.register(Rc::clone(&types.block), Rc::new(TerrainProvider));
     sprites! {
@@ -165,6 +189,10 @@ pub(crate) fn register_builtin_providers(
         egg_crack => suspended_town::EGG_CRACK,
         explosion => HUGE_EXPLOSION,
     }
+    resources.register(
+        Rc::clone(&types.noxious_gas_cloud),
+        Rc::new(NoxiousGasCloudProvider::new(Rc::clone(&types.noxious_gas))),
+    );
     resources.register(
         Rc::clone(&types.explosion_emitter),
         Rc::new(HugeExplosionSeedProvider::new(Rc::clone(&types.explosion))),

@@ -6,6 +6,7 @@ pub mod chunk;
 pub mod clock;
 pub mod environment;
 mod fluid;
+pub(crate) mod geyser;
 pub mod level;
 pub(crate) mod level_event;
 pub(crate) mod level_event_handler;

@@ -222,13 +222,7 @@ impl<'a> LevelContext<'a> {
         let sprite = appearance.sprite(state);
         let tint = appearance.tint(state, pos, self.chunks());
         let mut particle = TerrainParticle::new(spawn, DVec3::ZERO, sprite, tint);
-        let velocity = particle.get_velocity();
-        let power = f64::from(0.2_f32);
-        particle.set_velocity(DVec3::new(
-            velocity.x * power,
-            (velocity.y - r) * power + r,
-            velocity.z * power,
-        ));
+        particle.set_power(0.2);
         particle.scale(0.6_f32);
         let particle: ParticleRef = Rc::new(RefCell::new(particle));
         self.particle_engine().add(particle);

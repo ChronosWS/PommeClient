@@ -1,8 +1,9 @@
-//! Source FallingLeavesParticle / FallingParticle, Cherry and Pale Oak
-//! providers only.
+//! Source FallingLeavesParticle / FallingParticle with its Cherry, Pale Oak,
+//! Poplar and Tinted providers.
 
 use glam::DVec3;
 
+use super::super::color_particle_option::ColorParticleOption;
 use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
 use super::super::render::ParticleLayer;
@@ -74,6 +75,12 @@ impl FallingLeavesParticle {
     }
 }
 
+impl FallingLeavesParticle {
+    fn swirling(position: DVec3, sprite: AtlasRegion) -> Self {
+        Self::new(position, sprite, 0.07, 10.0, true, false, 2.0, 0.021)
+    }
+}
+
 impl Particle for FallingLeavesParticle {
     particle_impl!(quad);
 
@@ -132,18 +139,41 @@ impl SingleQuadParticle for FallingLeavesParticle {
     }
 }
 
-pub(in crate::particles) const CHERRY: SpriteRegistration<
-    SimpleParticleType,
+type FallingLeavesRegistration = SpriteRegistration<SimpleParticleType, FallingLeavesParticle>;
+
+pub(in crate::particles) const CHERRY: FallingLeavesRegistration =
+    SpriteRegistration::new(|sprites, _, _, position, _, random| {
+        let sprite = sprites.get_random(random);
+        FallingLeavesParticle::new(position, sprite, 0.25, 2.0, false, true, 1.0, 0.0)
+    });
+
+pub(in crate::particles) const PALE_OAK: FallingLeavesRegistration =
+    SpriteRegistration::new(|sprites, _, _, position, _, random| {
+        FallingLeavesParticle::swirling(position, sprites.get_random(random))
+    });
+
+pub(in crate::particles) const POPLAR: FallingLeavesRegistration = PALE_OAK;
+
+pub(in crate::particles) const TINTED: SpriteRegistration<
+    ColorParticleOption,
     FallingLeavesParticle,
-> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
-    let sprite = sprites.get_random(random);
-    FallingLeavesParticle::new(position, sprite, 0.25, 2.0, false, true, 1.0, 0.0)
+> = SpriteRegistration::new(|sprites, options, _, position, _, random| {
+    let mut particle = FallingLeavesParticle::swirling(position, sprites.get_random(random));
+    particle.set_color(options.rgb());
+    particle
 });
 
-pub(in crate::particles) const PALE_OAK: SpriteRegistration<
-    SimpleParticleType,
-    FallingLeavesParticle,
-> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
-    let sprite = sprites.get_random(random);
-    FallingLeavesParticle::new(position, sprite, 0.07, 10.0, true, false, 2.0, 0.021)
-});
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swirling_leaves_use_the_pale_oak_constants() {
+        let particle = FallingLeavesParticle::swirling(DVec3::ZERO, AtlasRegion::UNIT);
+        assert_eq!(particle.state.lifetime, 300);
+        assert_eq!(particle.state.velocity.y, -f64::from(0.021_f32));
+        assert!(particle.swirl && !particle.flow_away);
+        assert!([0.1_f32, 0.15_f32].contains(&particle.state.width));
+        assert_eq!(particle.quad.quad_size, particle.state.width);
+    }
+}

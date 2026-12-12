@@ -2,10 +2,12 @@ use std::io;
 use std::rc::Rc;
 
 use super::block_particle_option::BlockParticleOption;
+use super::color_particle_option::ColorParticleOption;
 use super::dust_color_transition_options::DustColorTransitionOptions;
 use super::dust_particle_options::DustParticleOptions;
 use super::power_particle_option::PowerParticleOption;
 use super::registry::{MappedParticleRegistry, ParticleRegistry, ParticleTypeRegistrationError};
+use super::spell_particle_option::SpellParticleOption;
 use super::types::{ParticleType, SimpleParticleType};
 use crate::resources::resource_id;
 
@@ -42,9 +44,12 @@ macro_rules! particle_types {
 particle_types! {
     smoke: SimpleParticleType = "minecraft:smoke", false;
     flame: SimpleParticleType = "minecraft:flame", false;
+    infested: SimpleParticleType = "minecraft:infested", false;
     soul_fire_flame: SimpleParticleType = "minecraft:soul_fire_flame", false;
+    cloud: SimpleParticleType = "minecraft:cloud", false;
     copper_fire_flame: SimpleParticleType = "minecraft:copper_fire_flame", false;
     end_rod: SimpleParticleType = "minecraft:end_rod", false;
+    entity_effect: ColorParticleOption = "minecraft:entity_effect", false;
     block: BlockParticleOption = "minecraft:block", false;
     dust: DustParticleOptions = "minecraft:dust", false;
     small_flame: SimpleParticleType = "minecraft:small_flame", false;
@@ -56,6 +61,7 @@ particle_types! {
     dripping_water: SimpleParticleType = "minecraft:dripping_water", false;
     falling_water: SimpleParticleType = "minecraft:falling_water", false;
     splash: SimpleParticleType = "minecraft:splash", false;
+    witch: SimpleParticleType = "minecraft:witch", false;
     dripping_lava: SimpleParticleType = "minecraft:dripping_lava", false;
     falling_lava: SimpleParticleType = "minecraft:falling_lava", false;
     landing_lava: SimpleParticleType = "minecraft:landing_lava", false;
@@ -74,8 +80,11 @@ particle_types! {
     falling_spore_blossom: SimpleParticleType = "minecraft:falling_spore_blossom", false;
     spore_blossom_air: SimpleParticleType = "minecraft:spore_blossom_air", false;
     white_smoke: SimpleParticleType = "minecraft:white_smoke", false;
+    sneeze: SimpleParticleType = "minecraft:sneeze", false;
     happy_villager: SimpleParticleType = "minecraft:happy_villager", false;
     dust_color_transition: DustColorTransitionOptions = "minecraft:dust_color_transition", false;
+    effect: SpellParticleOption = "minecraft:effect", false;
+    bubble: SimpleParticleType = "minecraft:bubble", false;
     sulfur_bubbles: SimpleParticleType = "minecraft:sulfur_bubbles", false;
     falling_dust: BlockParticleOption = "minecraft:falling_dust", false;
     composter: SimpleParticleType = "minecraft:composter", false;
@@ -89,6 +98,7 @@ particle_types! {
     explosion_emitter: SimpleParticleType = "minecraft:explosion_emitter", true;
     dragon_breath: PowerParticleOption = "minecraft:dragon_breath", false;
     heart: SimpleParticleType = "minecraft:heart", false;
+    instant_effect: SpellParticleOption = "minecraft:instant_effect", false;
     angry_villager: SimpleParticleType = "minecraft:angry_villager", false;
     note: SimpleParticleType = "minecraft:note", false;
     sweep_attack: SimpleParticleType = "minecraft:sweep_attack", true;
@@ -120,6 +130,8 @@ particle_types! {
     nautilus: SimpleParticleType = "minecraft:nautilus", false;
     vault_connection: SimpleParticleType = "minecraft:vault_connection", true;
     ominous_spawning: SimpleParticleType = "minecraft:ominous_spawning", true;
+    raid_omen: SimpleParticleType = "minecraft:raid_omen", false;
+    trial_omen: SimpleParticleType = "minecraft:trial_omen", false;
     dripping_dripstone_lava: SimpleParticleType = "minecraft:dripping_dripstone_lava", false;
     dripping_dripstone_water: SimpleParticleType = "minecraft:dripping_dripstone_water", false;
     falling_dripstone_lava: SimpleParticleType = "minecraft:falling_dripstone_lava", false;
@@ -129,8 +141,13 @@ particle_types! {
     reset_mob_growth: SimpleParticleType = "minecraft:reset_mob_growth", false;
     dust_plume: SimpleParticleType = "minecraft:dust_plume", false;
     noxious_gas: SimpleParticleType = "minecraft:noxious_gas", false;
+    noxious_gas_cloud: SimpleParticleType = "minecraft:noxious_gas_cloud", false;
     cherry_leaves: SimpleParticleType = "minecraft:cherry_leaves", false;
     pale_oak_leaves: SimpleParticleType = "minecraft:pale_oak_leaves", false;
+    red_poplar_leaves: SimpleParticleType = "minecraft:red_poplar_leaves", false;
+    orange_poplar_leaves: SimpleParticleType = "minecraft:orange_poplar_leaves", false;
+    yellow_poplar_leaves: SimpleParticleType = "minecraft:yellow_poplar_leaves", false;
+    tinted_leaves: ColorParticleOption = "minecraft:tinted_leaves", false;
     firework: SimpleParticleType = "minecraft:firework", false;
     sculk_charge_pop: SimpleParticleType = "minecraft:sculk_charge_pop", true;
     fishing: SimpleParticleType = "minecraft:fishing", false;

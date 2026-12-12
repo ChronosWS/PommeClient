@@ -22,8 +22,10 @@
     reason = "Particle contracts beyond root ownership/ticking await producer and renderer adoption"
 )]
 
+mod argb;
 pub(crate) mod block_particle_option;
 mod builtin;
+pub(crate) mod color_particle_option;
 pub(crate) mod dust_color_transition_options;
 pub(crate) mod dust_particle_options;
 mod particle;
@@ -36,6 +38,7 @@ pub(crate) mod render;
 mod resources;
 mod runtime;
 mod single_quad_particle;
+pub(crate) mod spell_particle_option;
 pub(crate) mod types;
 
 pub(crate) use self::builtin::{TerrainParticle, register_builtin_providers};

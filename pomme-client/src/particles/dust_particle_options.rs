@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use glam::Vec3;
 
+use super::argb;
 use super::types::{ParticleType, TypedParticleOptions};
 
 pub(crate) struct DustParticleOptions {
@@ -25,9 +26,9 @@ impl DustParticleOptions {
 
     pub(crate) fn get_color(&self) -> Vec3 {
         Vec3::new(
-            ((self.color >> 16) & 0xFF) as f32 / 255.0,
-            ((self.color >> 8) & 0xFF) as f32 / 255.0,
-            (self.color & 0xFF) as f32 / 255.0,
+            argb::red(self.color),
+            argb::green(self.color),
+            argb::blue(self.color),
         )
     }
 

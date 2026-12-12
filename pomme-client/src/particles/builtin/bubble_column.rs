@@ -116,7 +116,7 @@ impl SingleQuadParticle for WaterCurrentDownParticle {
     }
 }
 
-fn is_water(world: &LevelContext<'_>, position: DVec3) -> bool {
+pub(super) fn is_water(world: &LevelContext<'_>, position: DVec3) -> bool {
     // COMPAT: Vanilla FluidTags.WATER equivalence; custom fluid tags are
     // unsupported.
     let pos = BlockPos::containing(position);

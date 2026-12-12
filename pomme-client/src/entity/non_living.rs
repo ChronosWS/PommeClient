@@ -22,7 +22,9 @@ use super::minecart::{MinecartState, PRIME_FUSE_EVENT, PRIMED_FUSE, is_minecart,
 use super::minecart_lerp::MinecartLerp;
 use crate::physics::aabb::Aabb;
 use crate::physics::block_shape::CollisionContext;
-use crate::physics::collision::{CollisionWorld, resolve_collision};
+use crate::physics::collision::{
+    CollisionWorld, clip_blocks as clip_collision_blocks, resolve_collision,
+};
 use crate::physics::movement::mth_equal;
 use crate::position::BlockPos;
 pub use crate::world::block::model::Direction;
@@ -1181,24 +1183,13 @@ impl TickWorld<'_> {
     }
 }
 
-/// `Level.clip` with `ClipContext.Block.COLLIDER`: where the segment first
-/// enters a block's collision shape, or the start if it's already inside.
 fn clip_blocks(
     world: &TickWorld<'_>,
     from: DVec3,
     to: DVec3,
     ctx: &CollisionContext,
 ) -> Option<DVec3> {
-    let collision = world.collision();
-    crate::physics::collision::traverse_blocks(from, to, |pos| {
-        // World-space boxes, as local ones at no offset.
-        let boxes: Vec<_> = collision
-            .block_boxes(pos, ctx)
-            .iter()
-            .map(|b| [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z])
-            .collect();
-        crate::player::interaction::clip_shape(from, to, DVec3::ZERO, &boxes).map(|(hit, _)| hit)
-    })
+    clip_collision_blocks(&world.collision(), from, to, ctx)
 }
 
 /// Whether `pos` lies inside a collision box of the block it's in
