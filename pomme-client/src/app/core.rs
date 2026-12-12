@@ -16,7 +16,7 @@ use winit::window::{CursorGrabMode, Fullscreen, Window};
 
 use crate::app::input::{Action, InputState, STICK_MOVEMENT_THRESHOLD};
 use crate::app::level_load::ReadyInputs;
-use crate::app::phases::in_game::{GameState, root_vehicle};
+use crate::app::phases::in_game::{GameState, client_entities, root_vehicle};
 use crate::app::phases::{ConnectionPhase, Gfx};
 use crate::app::{POSITION_SEND_INTERVAL, POSITION_THRESHOLD_SQ};
 use crate::attribute::{AttributeInstance, AttributeKind, AttributeMap};
@@ -2689,7 +2689,7 @@ impl AppCore {
             &colors,
             &game.biome_climate,
         );
-        let mut level = LevelContext::new(
+        let level = LevelContext::new(
             &game.chunk_store,
             &appearance,
             game.block_registry.tags(),
@@ -2698,6 +2698,8 @@ impl AppCore {
             &level_random,
             engine_access.as_ref(),
         );
+        let entities = client_entities(game, renderer.is_first_person());
+        let mut level = level.with_entity_positions(&entities);
         add(&mut level);
     }
 

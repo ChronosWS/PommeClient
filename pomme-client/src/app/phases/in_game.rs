@@ -7094,7 +7094,7 @@ fn slot0_overlay(id: u32) -> ([Option<[f32; 4]>; MAX_OVERLAYS], [u32; MAX_OVERLA
 
 /// The entities particles look up, with `Player.isScoping` seen through a
 /// first-person camera.
-fn client_entities(game: &GameState, first_person: bool) -> ClientEntities<'_> {
+pub(crate) fn client_entities(game: &GameState, first_person: bool) -> ClientEntities<'_> {
     ClientEntities {
         local: LocalPlayerState::new(&game.player, first_person && game.interaction.is_scoping()),
         living: &game.entity_store,
