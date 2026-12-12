@@ -10,7 +10,7 @@ use super::super::particle::{
 use super::super::particle_provider::ParticleProvider;
 use super::super::render::ParticleLayer;
 use super::super::single_quad_particle::{
-    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, quarter_crop_uv, randomized_quad_size,
 };
 use crate::position::BlockPos;
 use crate::renderer::chunk::atlas::AtlasRegion;
@@ -44,11 +44,7 @@ impl TerrainParticle {
         quad_size *= 0.5;
         let uo = random.f32() * 3.0;
         let vo = random.f32() * 3.0;
-        let layer = if sprite.translucent {
-            ParticleLayer::BlockTranslucent
-        } else {
-            ParticleLayer::BlockOpaque
-        };
+        let layer = ParticleLayer::by_block_sprite(sprite.translucent);
         state.velocity = velocity;
         state.lifetime = lifetime;
         state.gravity = 1.0;
@@ -72,15 +68,7 @@ impl SingleQuadParticle for TerrainParticle {
     quad_impl!();
 
     fn get_uv(&self) -> [f32; 4] {
-        let sprite = self.quad.sprite;
-        let sprite_u = |f: f32| sprite.u_min + f * (sprite.u_max - sprite.u_min);
-        let sprite_v = |f: f32| sprite.v_min + f * (sprite.v_max - sprite.v_min);
-        [
-            sprite_u((self.uo + 1.0) / 4.0),
-            sprite_u(self.uo / 4.0),
-            sprite_v(self.vo / 4.0),
-            sprite_v((self.vo + 1.0) / 4.0),
-        ]
+        quarter_crop_uv(self.quad.sprite, self.uo, self.vo)
     }
 
     fn get_layer(&self) -> ParticleLayer {
@@ -117,6 +105,24 @@ impl ParticleProvider<BlockParticleOption> for TerrainProvider {
         _random: &RandomSource,
     ) -> Option<ParticleRef> {
         let particle = create_terrain_particle(options, world, position, auxiliary)?;
+        Some(Rc::new(RefCell::new(particle)))
+    }
+}
+
+pub(super) struct CrumblingProvider;
+
+impl ParticleProvider<BlockParticleOption> for CrumblingProvider {
+    fn create_particle(
+        &self,
+        options: &BlockParticleOption,
+        world: &mut LevelContext<'_>,
+        position: DVec3,
+        auxiliary: DVec3,
+        random: &RandomSource,
+    ) -> Option<ParticleRef> {
+        let mut particle = create_terrain_particle(options, world, position, auxiliary)?;
+        particle.set_velocity(DVec3::ZERO);
+        particle.set_lifetime((random.next_int(10) + 1) as u32);
         Some(Rc::new(RefCell::new(particle)))
     }
 }

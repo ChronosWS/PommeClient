@@ -7,6 +7,8 @@ use super::resources::{MappedParticleResources, ParticleResources};
 
 mod ash_smoke;
 mod attack_sweep;
+mod block_marker;
+mod breaking_item;
 mod bubble;
 mod bubble_column;
 mod bubble_pop;
@@ -35,7 +37,9 @@ mod note;
 mod noxious_gas_cloud;
 mod player_cloud;
 mod portal;
+mod sculk_charge;
 mod sculk_charge_pop;
+mod shriek;
 mod simple_vertical;
 mod snowflake;
 mod soul;
@@ -56,6 +60,8 @@ mod water_drop;
 pub(super) use self::ash_smoke::SMOKE;
 use self::ash_smoke::{ASH, DUST_PLUME, LARGE_SMOKE, NOXIOUS_GAS, WHITE_ASH, WHITE_SMOKE};
 use self::attack_sweep::ATTACK_SWEEP;
+use self::block_marker::BlockMarkerProvider;
+use self::breaking_item::{FixedItemProvider, ItemProvider, SULFUR_CUBE};
 use self::bubble::BUBBLE;
 use self::bubble_column::{BUBBLE_COLUMN_UP, WATER_CURRENT_DOWN};
 use self::bubble_pop::BUBBLE_POP;
@@ -74,7 +80,7 @@ use self::explode::EXPLODE;
 use self::falling_dust::FallingDustParticleRegistration;
 use self::falling_leaves::{CHERRY, PALE_OAK, POPLAR, TINTED};
 use self::firefly::FIREFLY;
-use self::firework_spark::SPARK;
+use self::firework_spark::{FLASH, SPARK};
 pub use self::flame::FlameParticle;
 pub(super) use self::flame::{FLAME, SMALL_FLAME};
 use self::fly_straight_towards::OMINOUS_SPAWNING;
@@ -90,7 +96,9 @@ use self::note::NOTE;
 use self::noxious_gas_cloud::NoxiousGasCloudProvider;
 use self::player_cloud::{CLOUD, SNEEZE};
 use self::portal::{PORTAL, REVERSE_PORTAL};
+use self::sculk_charge::SCULK_CHARGE;
 use self::sculk_charge_pop::SCULK_CHARGE_POP;
+use self::shriek::SHRIEK;
 use self::simple_vertical::{PAUSE_MOB_GROWTH, RESET_MOB_GROWTH};
 use self::spell::{INSTANT_EFFECT, MOB_EFFECT, SPELL, WITCH};
 use self::spit::SPIT;
@@ -99,7 +107,7 @@ use self::sulfur_bubble::SULFUR_BUBBLE;
 use self::suspended::{CRIMSON_SPORE, SPORE_BLOSSOM_AIR, UNDERWATER, WARPED_SPORE};
 use self::suspended_town::{DOLPHIN, HAPPY_VILLAGER, SUSPENDED_TOWN};
 pub(crate) use self::terrain::TerrainParticle;
-use self::terrain::{DustPillarProvider, TerrainProvider};
+use self::terrain::{CrumblingProvider, DustPillarProvider, TerrainProvider};
 use self::totem::TOTEM;
 use self::trial_spawner_detection::TRIAL_SPAWNER_DETECTION;
 use self::wake::WAKE;
@@ -123,7 +131,11 @@ pub(crate) fn register_builtin_providers(
         yellow_poplar_leaves => POPLAR,
         tinted_leaves => TINTED,
         firework => SPARK,
+        flash => FLASH,
+        shriek => SHRIEK,
+        sculk_charge => SCULK_CHARGE,
         sculk_charge_pop => SCULK_CHARGE_POP,
+        sulfur_cube_goo => SULFUR_CUBE,
         fishing => WAKE,
         totem_of_undying => TOTEM,
         squid_ink => SQUID_INK,
@@ -146,6 +158,21 @@ pub(crate) fn register_builtin_providers(
         bubble => BUBBLE,
     }
     resources.register(Rc::clone(&types.block), Rc::new(TerrainProvider));
+    resources.register(Rc::clone(&types.block_marker), Rc::new(BlockMarkerProvider));
+    resources.register(Rc::clone(&types.block_crumble), Rc::new(CrumblingProvider));
+    resources.register(Rc::clone(&types.item), Rc::new(ItemProvider));
+    resources.register(
+        Rc::clone(&types.item_slime),
+        Rc::new(FixedItemProvider::SLIME),
+    );
+    resources.register(
+        Rc::clone(&types.item_cobweb),
+        Rc::new(FixedItemProvider::COBWEB),
+    );
+    resources.register(
+        Rc::clone(&types.item_snowball),
+        Rc::new(FixedItemProvider::SNOWBALL),
+    );
     sprites! {
         small_flame => SMALL_FLAME,
         large_smoke => LARGE_SMOKE,

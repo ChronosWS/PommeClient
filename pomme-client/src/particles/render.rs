@@ -26,6 +26,35 @@ pub enum ParticleLayer {
     ItemTranslucent,
 }
 
+impl ParticleLayer {
+    /// `SingleQuadParticle.Layer.bySprite` for a sprite of the particle atlas.
+    pub(super) fn by_particle_sprite(translucent: bool) -> Self {
+        if translucent {
+            Self::Translucent
+        } else {
+            Self::Opaque
+        }
+    }
+
+    /// `SingleQuadParticle.Layer.bySprite` for a sprite of the block atlas.
+    pub(super) fn by_block_sprite(translucent: bool) -> Self {
+        if translucent {
+            Self::BlockTranslucent
+        } else {
+            Self::BlockOpaque
+        }
+    }
+
+    /// `SingleQuadParticle.Layer.bySprite` for a sprite of the item atlas.
+    pub(super) fn by_item_sprite(translucent: bool) -> Self {
+        if translucent {
+            Self::ItemTranslucent
+        } else {
+            Self::ItemOpaque
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParticleFacing {
     Camera,

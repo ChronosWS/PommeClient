@@ -141,6 +141,17 @@ pub(super) fn extract_camera_quad<P: SingleQuadParticle + ?Sized>(
         let roll = previous_roll + view.partial_tick * (roll - previous_roll);
         rotation *= Quat::from_rotation_z(roll);
     }
+    extract_rotated_quad(particle, world, view, rotation, output);
+}
+
+/// `SingleQuadParticle.extractRotatedQuad`.
+pub(super) fn extract_rotated_quad<P: SingleQuadParticle + ?Sized>(
+    particle: &P,
+    world: &LevelContext<'_>,
+    view: &ParticleView<'_>,
+    rotation: Quat,
+    output: &mut Vec<QuadParticleRenderState>,
+) {
     let previous_position = particle.get_previous_pos();
     let position = previous_position
         + (particle.get_pos() - previous_position) * f64::from(view.partial_tick)
@@ -163,6 +174,19 @@ pub(super) fn extract_camera_quad<P: SingleQuadParticle + ?Sized>(
         light: particle.get_light_coords(world, view.partial_tick),
         layer: particle.get_layer(),
     });
+}
+
+/// The u0, u1, v0, v1 of the quarter-sprite crop that terrain and item
+/// particles draw, from their random offsets.
+pub(super) fn quarter_crop_uv(sprite: AtlasRegion, uo: f32, vo: f32) -> [f32; 4] {
+    let sprite_u = |f: f32| sprite.u_min + f * (sprite.u_max - sprite.u_min);
+    let sprite_v = |f: f32| sprite.v_min + f * (sprite.v_max - sprite.v_min);
+    [
+        sprite_u((uo + 1.0) / 4.0),
+        sprite_u(uo / 4.0),
+        sprite_v(vo / 4.0),
+        sprite_v((vo + 1.0) / 4.0),
+    ]
 }
 
 fn as_8_bit_channel(value: f32) -> f32 {

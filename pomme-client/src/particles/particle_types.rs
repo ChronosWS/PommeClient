@@ -5,8 +5,11 @@ use super::block_particle_option::BlockParticleOption;
 use super::color_particle_option::ColorParticleOption;
 use super::dust_color_transition_options::DustColorTransitionOptions;
 use super::dust_particle_options::DustParticleOptions;
+use super::item_particle_option::ItemParticleOption;
 use super::power_particle_option::PowerParticleOption;
 use super::registry::{MappedParticleRegistry, ParticleRegistry, ParticleTypeRegistrationError};
+use super::sculk_charge_particle_options::SculkChargeParticleOptions;
+use super::shriek_particle_option::ShriekParticleOption;
 use super::spell_particle_option::SpellParticleOption;
 use super::types::{ParticleType, SimpleParticleType};
 use crate::resources::resource_id;
@@ -51,6 +54,7 @@ particle_types! {
     end_rod: SimpleParticleType = "minecraft:end_rod", false;
     entity_effect: ColorParticleOption = "minecraft:entity_effect", false;
     block: BlockParticleOption = "minecraft:block", false;
+    block_marker: BlockParticleOption = "minecraft:block_marker", true;
     dust: DustParticleOptions = "minecraft:dust", false;
     small_flame: SimpleParticleType = "minecraft:small_flame", false;
     large_smoke: SimpleParticleType = "minecraft:large_smoke", false;
@@ -91,6 +95,7 @@ particle_types! {
     wax_on: SimpleParticleType = "minecraft:wax_on", true;
     wax_off: SimpleParticleType = "minecraft:wax_off", true;
     scrape: SimpleParticleType = "minecraft:scrape", true;
+    shriek: ShriekParticleOption = "minecraft:shriek", false;
     electric_spark: SimpleParticleType = "minecraft:electric_spark", true;
     dust_pillar: BlockParticleOption = "minecraft:dust_pillar", false;
     egg_crack: SimpleParticleType = "minecraft:egg_crack", false;
@@ -99,6 +104,7 @@ particle_types! {
     dragon_breath: PowerParticleOption = "minecraft:dragon_breath", false;
     heart: SimpleParticleType = "minecraft:heart", false;
     instant_effect: SpellParticleOption = "minecraft:instant_effect", false;
+    item: ItemParticleOption = "minecraft:item", false;
     angry_villager: SimpleParticleType = "minecraft:angry_villager", false;
     note: SimpleParticleType = "minecraft:note", false;
     sweep_attack: SimpleParticleType = "minecraft:sweep_attack", true;
@@ -111,6 +117,7 @@ particle_types! {
     sonic_boom: SimpleParticleType = "minecraft:sonic_boom", true;
     snowflake: SimpleParticleType = "minecraft:snowflake", false;
     soul: SimpleParticleType = "minecraft:soul", false;
+    flash: ColorParticleOption = "minecraft:flash", false;
     sculk_soul: SimpleParticleType = "minecraft:sculk_soul", false;
     gust: SimpleParticleType = "minecraft:gust", true;
     small_gust: SimpleParticleType = "minecraft:small_gust", false;
@@ -132,6 +139,8 @@ particle_types! {
     ominous_spawning: SimpleParticleType = "minecraft:ominous_spawning", true;
     raid_omen: SimpleParticleType = "minecraft:raid_omen", false;
     trial_omen: SimpleParticleType = "minecraft:trial_omen", false;
+    block_crumble: BlockParticleOption = "minecraft:block_crumble", false;
+    sulfur_cube_goo: SimpleParticleType = "minecraft:sulfur_cube_goo", false;
     dripping_dripstone_lava: SimpleParticleType = "minecraft:dripping_dripstone_lava", false;
     dripping_dripstone_water: SimpleParticleType = "minecraft:dripping_dripstone_water", false;
     falling_dripstone_lava: SimpleParticleType = "minecraft:falling_dripstone_lava", false;
@@ -139,6 +148,9 @@ particle_types! {
     falling_nectar: SimpleParticleType = "minecraft:falling_nectar", false;
     pause_mob_growth: SimpleParticleType = "minecraft:pause_mob_growth", false;
     reset_mob_growth: SimpleParticleType = "minecraft:reset_mob_growth", false;
+    item_slime: SimpleParticleType = "minecraft:item_slime", false;
+    item_cobweb: SimpleParticleType = "minecraft:item_cobweb", false;
+    item_snowball: SimpleParticleType = "minecraft:item_snowball", false;
     dust_plume: SimpleParticleType = "minecraft:dust_plume", false;
     noxious_gas: SimpleParticleType = "minecraft:noxious_gas", false;
     noxious_gas_cloud: SimpleParticleType = "minecraft:noxious_gas_cloud", false;
@@ -149,6 +161,7 @@ particle_types! {
     yellow_poplar_leaves: SimpleParticleType = "minecraft:yellow_poplar_leaves", false;
     tinted_leaves: ColorParticleOption = "minecraft:tinted_leaves", false;
     firework: SimpleParticleType = "minecraft:firework", false;
+    sculk_charge: SculkChargeParticleOptions = "minecraft:sculk_charge", true;
     sculk_charge_pop: SimpleParticleType = "minecraft:sculk_charge_pop", true;
     fishing: SimpleParticleType = "minecraft:fishing", false;
     trial_spawner_detection: SimpleParticleType = "minecraft:trial_spawner_detection", true;
