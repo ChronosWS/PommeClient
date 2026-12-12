@@ -1,24 +1,19 @@
 //! Concrete Vanilla EndRod behavior and description-bound sprite provider.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -166,41 +161,7 @@ impl SingleQuadParticle for EndRodParticle {
     }
 }
 
-/// Rust spelling of Vanilla `EndRodParticle.Provider`.
-pub struct EndRodProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl EndRodProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for EndRodProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(EndRodParticle::new(
-            position,
-            auxiliary,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
-
-pub(in crate::particles) struct EndRodParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for EndRodParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(EndRodProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const END_ROD: SpriteRegistration<SimpleParticleType, EndRodParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+        EndRodParticle::new(position, auxiliary, Rc::clone(sprites))
+    });

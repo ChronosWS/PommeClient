@@ -1,17 +1,13 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, resized_bounds,
+    Particle, bounds_at, move_without_collision, randomized_motion, resized_bounds,
     set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
@@ -175,82 +171,32 @@ impl SingleQuadParticle for SuspendedParticle {
     }
 }
 
-pub struct UnderwaterProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const UNDERWATER: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    let sprite = sprites.get_random(random);
+    let mut particle = SuspendedParticle::new(position, sprite);
+    particle.set_color([0.4, 0.4, 0.7]);
+    particle
+});
 
-impl ParticleProvider<SimpleParticleType> for UnderwaterProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = SuspendedParticle::new(position, sprite);
-        particle.set_color([0.4, 0.4, 0.7]);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct UnderwaterParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for UnderwaterParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(UnderwaterProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct SporeBlossomAirProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for SporeBlossomAirProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = SuspendedParticle::with_velocity(
-            position,
-            sprite,
-            DVec3::new(0.0, f64::from(-0.8_f32), 0.0),
-        );
-        particle.lifetime = (random.next_int(501) + 500) as u32;
-        particle.gravity = 0.01_f32;
-        particle.set_color([0.32, 0.5, 0.22]);
-        particle.limit = Some(ParticleLimit { limit: 1000 });
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SporeBlossomAirParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SporeBlossomAirParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SporeBlossomAirProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct CrimsonSporeProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const SPORE_BLOSSOM_AIR: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    let sprite = sprites.get_random(random);
+    let mut particle = SuspendedParticle::with_velocity(
+        position,
+        sprite,
+        DVec3::new(0.0, f64::from(-0.8_f32), 0.0),
+    );
+    particle.lifetime = (random.next_int(501) + 500) as u32;
+    particle.gravity = 0.01_f32;
+    particle.set_color([0.32, 0.5, 0.22]);
+    particle.limit = Some(ParticleLimit { limit: 1000 });
+    particle
+});
 
 fn crimson_gaussian(random: &RandomSource) -> f64 {
     loop {
@@ -263,70 +209,27 @@ fn crimson_gaussian(random: &RandomSource) -> f64 {
     }
 }
 
-impl ParticleProvider<SimpleParticleType> for CrimsonSporeProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let x = crimson_gaussian(random) * f64::from(1.0e-6_f32);
-        let y = crimson_gaussian(random) * f64::from(1.0e-4_f32);
-        let z = crimson_gaussian(random) * f64::from(1.0e-6_f32);
-        let sprite = self.sprites.get_random(random);
-        let mut particle = SuspendedParticle::with_velocity(position, sprite, DVec3::new(x, y, z));
-        particle.set_color([0.9, 0.4, 0.5]);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
+pub(in crate::particles) const CRIMSON_SPORE: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    let x = crimson_gaussian(random) * f64::from(1.0e-6_f32);
+    let y = crimson_gaussian(random) * f64::from(1.0e-4_f32);
+    let z = crimson_gaussian(random) * f64::from(1.0e-6_f32);
+    let sprite = sprites.get_random(random);
+    let mut particle = SuspendedParticle::with_velocity(position, sprite, DVec3::new(x, y, z));
+    particle.set_color([0.9, 0.4, 0.5]);
+    particle
+});
 
-pub(in crate::particles) struct CrimsonSporeParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for CrimsonSporeParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(CrimsonSporeProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct WarpedSporeProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for WarpedSporeProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let y = f64::from(random.next_float()) * -1.9 * f64::from(random.next_float()) * 0.1;
-        let sprite = self.sprites.get_random(random);
-        let mut particle =
-            SuspendedParticle::with_velocity(position, sprite, DVec3::new(0.0, y, 0.0));
-        particle.set_color([0.1, 0.1, 0.3]);
-        particle.set_size(0.001, 0.001);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct WarpedSporeParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for WarpedSporeParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(WarpedSporeProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const WARPED_SPORE: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    let y = f64::from(random.next_float()) * -1.9 * f64::from(random.next_float()) * 0.1;
+    let sprite = sprites.get_random(random);
+    let mut particle = SuspendedParticle::with_velocity(position, sprite, DVec3::new(0.0, y, 0.0));
+    particle.set_color([0.1, 0.1, 0.3]);
+    particle.set_size(0.001, 0.001);
+    particle
+});

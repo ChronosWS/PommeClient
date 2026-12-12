@@ -1,21 +1,16 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
-use super::super::particle::{Particle, ParticleRef, bounds_at, set_particle_size};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -153,35 +148,12 @@ impl SingleQuadParticle for FlyStraightTowardsParticle {
     }
 }
 
-pub struct OminousSpawnProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for OminousSpawnProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = FlyStraightTowardsParticle::new(position, auxiliary, sprite);
-        particle.scale(world.get_random().next_float() * (5.0_f32 - 3.0_f32) + 3.0_f32);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct OminousSpawningParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for OminousSpawningParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(OminousSpawnProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const OMINOUS_SPAWNING: SpriteRegistration<
+    SimpleParticleType,
+    FlyStraightTowardsParticle,
+> = SpriteRegistration::new(|sprites, _, world, position, auxiliary, random| {
+    let mut particle =
+        FlyStraightTowardsParticle::new(position, auxiliary, sprites.get_random(random));
+    particle.scale(world.get_random().next_float() * (5.0_f32 - 3.0_f32) + 3.0_f32);
+    particle
+});

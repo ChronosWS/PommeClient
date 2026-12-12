@@ -1,23 +1,18 @@
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::cell::Cell;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -171,72 +166,16 @@ impl SingleQuadParticle for FlyTowardsPositionParticle {
     }
 }
 
-pub struct EnchantProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const ENCHANT: SpriteRegistration<
+    SimpleParticleType,
+    FlyTowardsPositionParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    FlyTowardsPositionParticle::new(position, auxiliary, sprites.get_random(random))
+});
 
-impl EnchantProvider {
-    pub fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for EnchantProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(FlyTowardsPositionParticle::new(
-            position, auxiliary, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct EnchantParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for EnchantParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(EnchantProvider::new(sprite_set))
-    }
-}
-
-pub struct NautilusProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for NautilusProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(FlyTowardsPositionParticle::new(
-            position, auxiliary, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct NautilusParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for NautilusParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(NautilusProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const NAUTILUS: SpriteRegistration<
+    SimpleParticleType,
+    FlyTowardsPositionParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    FlyTowardsPositionParticle::new(position, auxiliary, sprites.get_random(random))
+});

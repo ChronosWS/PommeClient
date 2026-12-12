@@ -1,24 +1,19 @@
-//! Concrete Vanilla Ash behavior with an independent owned birth stream.
+//! Vanilla `BaseAshSmokeParticle` and its Ash, WhiteAsh and Smoke variants.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, randomized_motion, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, randomized_motion, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -27,29 +22,64 @@ use crate::world::level::LevelContext;
     speed_up_when_y_motion_is_blocked
 ))]
 #[pomme_particle_macros::quad_accessors]
-pub struct AshParticle {
+pub struct BaseAshSmokeParticle {
     sprites: Rc<dyn SpriteSet>,
+    gravity: f32,
 }
 
-impl AshParticle {
-    fn new(position: DVec3, auxiliary: DVec3, scale: f32, sprites: Rc<dyn SpriteSet>) -> Self {
+struct AshSmokeSettings {
+    direction: [f32; 3],
+    color_random: f32,
+    max_lifetime: u32,
+    gravity: f32,
+    has_physics: bool,
+}
+
+const ASH_SETTINGS: AshSmokeSettings = AshSmokeSettings {
+    direction: [0.1, -0.1, 0.1],
+    color_random: 0.5,
+    max_lifetime: 20,
+    gravity: 0.1,
+    has_physics: false,
+};
+
+const WHITE_ASH_SETTINGS: AshSmokeSettings = AshSmokeSettings {
+    color_random: 0.0,
+    gravity: 0.0125,
+    ..ASH_SETTINGS
+};
+
+const SMOKE_SETTINGS: AshSmokeSettings = AshSmokeSettings {
+    direction: [0.1, 0.1, 0.1],
+    color_random: 0.3,
+    max_lifetime: 8,
+    gravity: -0.1,
+    has_physics: true,
+};
+
+impl BaseAshSmokeParticle {
+    fn new(
+        position: DVec3,
+        auxiliary: DVec3,
+        scale: f32,
+        sprites: Rc<dyn SpriteSet>,
+        settings: &AshSmokeSettings,
+    ) -> Self {
         let sprite = sprites.first();
-        // Preserve Source's nine owned float draw roles, not Java seed
-        // sequences.
         let mut random = fastrand::Rng::new();
         // The base lifetime is overwritten, but its draw still precedes motion.
         let _base_lifetime = (4.0 / (random.f32() * 0.9 + 0.1)) as u32;
         let mut velocity = randomized_motion(&mut random, DVec3::ZERO);
         let mut quad_size = randomized_quad_size(&mut random);
-        velocity.x *= f64::from(0.1_f32);
-        velocity.y *= f64::from(-0.1_f32);
-        velocity.z *= f64::from(0.1_f32);
+        let [x, y, z] = settings.direction.map(f64::from);
+        velocity *= DVec3::new(x, y, z);
         velocity += auxiliary;
-        let color = [random.f32() * 0.5; 3];
+        let color = [random.f32() * settings.color_random; 3];
         quad_size *= 0.75 * scale;
-        // Source promotes the final float draw before the double denominator.
-        let lifetime =
-            ((20.0 / (f64::from(random.f32()) * 0.8 + 0.2) * f64::from(scale)) as u32).max(1);
+        // Java promotes the final float draw before the double denominator.
+        let lifetime = ((f64::from(settings.max_lifetime) / (f64::from(random.f32()) * 0.8 + 0.2)
+            * f64::from(scale)) as u32)
+            .max(1);
         let mut particle = Self {
             position,
             previous_position: position,
@@ -60,7 +90,7 @@ impl AshParticle {
             removed: false,
             on_ground: false,
             stopped_by_collision: false,
-            has_physics: false,
+            has_physics: settings.has_physics,
             age: 0,
             lifetime,
             quad_size,
@@ -69,6 +99,7 @@ impl AshParticle {
             roll: 0.0,
             previous_roll: 0.0,
             sprites,
+            gravity: settings.gravity,
             sprite,
         };
         particle.sprite = particle.sprites.get(particle.age, particle.lifetime);
@@ -76,8 +107,8 @@ impl AshParticle {
     }
 }
 
-impl Particle for AshParticle {
-    crate::particles::accessors::forward_particle_accessors!(AshParticle);
+impl Particle for BaseAshSmokeParticle {
+    crate::particles::accessors::forward_particle_accessors!(BaseAshSmokeParticle);
 
     fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
         Some(self)
@@ -90,7 +121,7 @@ impl Particle for AshParticle {
         if age >= self.lifetime {
             self.remove();
         } else {
-            self.velocity.y -= 0.04 * f64::from(0.1_f32);
+            self.velocity.y -= 0.04 * f64::from(self.gravity);
             self.move_by(context, self.velocity);
             if self.position.y == self.previous_position.y {
                 self.velocity.x *= 1.1;
@@ -165,8 +196,8 @@ impl Particle for AshParticle {
     }
 }
 
-impl SingleQuadParticle for AshParticle {
-    crate::particles::accessors::forward_quad_accessors!(AshParticle);
+impl SingleQuadParticle for BaseAshSmokeParticle {
+    crate::particles::accessors::forward_quad_accessors!(BaseAshSmokeParticle);
 
     fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
         if !self.removed {
@@ -193,37 +224,71 @@ impl SingleQuadParticle for AshParticle {
     }
 }
 
-struct AshProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for AshProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(AshParticle::new(
+pub(in crate::particles) const ASH: SpriteRegistration<SimpleParticleType, BaseAshSmokeParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, _, _| {
+        BaseAshSmokeParticle::new(
             position,
             DVec3::ZERO,
             1.0,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
+            Rc::clone(sprites),
+            &ASH_SETTINGS,
+        )
+    });
 
-pub(in crate::particles) struct AshParticleRegistration;
+pub(in crate::particles) const WHITE_ASH: SpriteRegistration<
+    SimpleParticleType,
+    BaseAshSmokeParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    // Six ENGINE floats precede all OWN draws; each product stays double.
+    let xa = f64::from(random.next_float()) * -1.9 * f64::from(random.next_float()) * 0.1;
+    let ya = f64::from(random.next_float()) * -0.5 * f64::from(random.next_float()) * 0.1 * 5.0;
+    let za = f64::from(random.next_float()) * -1.9 * f64::from(random.next_float()) * 0.1;
+    let mut particle = BaseAshSmokeParticle::new(
+        position,
+        DVec3::new(xa, ya, za),
+        1.0,
+        Rc::clone(sprites),
+        &WHITE_ASH_SETTINGS,
+    );
+    particle.color = [186.0 / 255.0, 177.0 / 255.0, 194.0 / 255.0];
+    particle
+});
 
-impl SpriteParticleRegistration<SimpleParticleType> for AshParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(AshProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const SMOKE: SpriteRegistration<SimpleParticleType, BaseAshSmokeParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+        BaseAshSmokeParticle::new(
+            position,
+            auxiliary,
+            1.0,
+            Rc::clone(sprites),
+            &SMOKE_SETTINGS,
+        )
+    });
+
+pub(in crate::particles) const LARGE_SMOKE: SpriteRegistration<
+    SimpleParticleType,
+    BaseAshSmokeParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    BaseAshSmokeParticle::new(
+        position,
+        auxiliary,
+        2.5,
+        Rc::clone(sprites),
+        &SMOKE_SETTINGS,
+    )
+});
+
+pub(in crate::particles) const WHITE_SMOKE: SpriteRegistration<
+    SimpleParticleType,
+    BaseAshSmokeParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    let mut particle = BaseAshSmokeParticle::new(
+        position,
+        auxiliary,
+        1.0,
+        Rc::clone(sprites),
+        &SMOKE_SETTINGS,
+    );
+    particle.set_color([0.7294118, 0.69411767, 0.7607843]);
+    particle
+});

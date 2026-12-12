@@ -1,26 +1,21 @@
 //! Source FallingLeavesParticle / FallingParticle, Cherry and Pale Oak
 //! providers only.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, resized_bounds, set_particle_size,
+    Particle, bounds_at, move_without_collision, resized_bounds, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -232,66 +227,18 @@ impl SingleQuadParticle for FallingLeavesParticle {
     }
 }
 
-pub struct CherryProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const CHERRY: SpriteRegistration<
+    SimpleParticleType,
+    FallingLeavesParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    let sprite = sprites.get_random(random);
+    FallingLeavesParticle::new(position, sprite, 0.25, 2.0, false, true, 1.0, 0.0)
+});
 
-impl ParticleProvider<SimpleParticleType> for CherryProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(FallingLeavesParticle::new(
-            position, sprite, 0.25, 2.0, false, true, 1.0, 0.0,
-        ))))
-    }
-}
-
-pub struct PaleOakProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for PaleOakProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(FallingLeavesParticle::new(
-            position, sprite, 0.07, 10.0, true, false, 2.0, 0.021,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct CherryParticleRegistration;
-impl SpriteParticleRegistration<SimpleParticleType> for CherryParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(CherryProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub(in crate::particles) struct PaleOakParticleRegistration;
-impl SpriteParticleRegistration<SimpleParticleType> for PaleOakParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(PaleOakProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const PALE_OAK: SpriteRegistration<
+    SimpleParticleType,
+    FallingLeavesParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    let sprite = sprites.get_random(random);
+    FallingLeavesParticle::new(position, sprite, 0.07, 10.0, true, false, 2.0, 0.021)
+});

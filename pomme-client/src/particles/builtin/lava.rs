@@ -1,23 +1,18 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, randomized_motion, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, randomized_motion, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::{ParticleType, SimpleParticleType};
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -179,47 +174,11 @@ impl SingleQuadParticle for LavaParticle {
     }
 }
 
-pub struct LavaProvider {
-    sprites: Rc<dyn SpriteSet>,
+pub(in crate::particles) fn lava_particle(
     smoke: Rc<ParticleType<SimpleParticleType>>,
-}
-
-impl ParticleProvider<SimpleParticleType> for LavaProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(LavaParticle::new(
-            position,
-            sprite,
-            SimpleParticleType::new(Rc::clone(&self.smoke)),
-        ))))
-    }
-}
-
-pub(in crate::particles) struct LavaParticleRegistration {
-    smoke: Rc<ParticleType<SimpleParticleType>>,
-}
-
-impl LavaParticleRegistration {
-    pub(in crate::particles) fn new(smoke: Rc<ParticleType<SimpleParticleType>>) -> Self {
-        Self { smoke }
-    }
-}
-
-impl SpriteParticleRegistration<SimpleParticleType> for LavaParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(LavaProvider {
-            sprites: sprite_set,
-            smoke: Rc::clone(&self.smoke),
-        })
-    }
+) -> SpriteRegistration<SimpleParticleType, LavaParticle> {
+    SpriteRegistration::capturing(move |sprites, _, _, position, _, random| {
+        let sprite = sprites.get_random(random);
+        LavaParticle::new(position, sprite, SimpleParticleType::new(Rc::clone(&smoke)))
+    })
 }

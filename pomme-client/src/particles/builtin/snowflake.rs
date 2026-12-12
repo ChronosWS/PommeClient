@@ -1,22 +1,17 @@
 //! Concrete Vanilla Snowflake behavior with its own simulation state.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{SingleQuadParticle, extract_camera_quad};
 use super::super::types::SimpleParticleType;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -183,34 +178,11 @@ impl SingleQuadParticle for SnowflakeParticle {
     }
 }
 
-pub struct SnowflakeProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for SnowflakeProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle = SnowflakeParticle::new(position, auxiliary, Rc::clone(&self.sprites));
-        particle.set_color([0.923_f32, 0.964_f32, 0.999_f32]);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SnowflakeParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SnowflakeParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SnowflakeProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const SNOWFLAKE: SpriteRegistration<
+    SimpleParticleType,
+    SnowflakeParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    let mut particle = SnowflakeParticle::new(position, auxiliary, Rc::clone(sprites));
+    particle.set_color([0.923_f32, 0.964_f32, 0.999_f32]);
+    particle
+});

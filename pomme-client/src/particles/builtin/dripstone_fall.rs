@@ -1,14 +1,12 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{Particle, ParticleRef, bounds_at, resized_bounds, set_particle_size};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, resized_bounds, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
@@ -16,7 +14,6 @@ use super::super::single_quad_particle::{
 use super::super::types::{ParticleType, SimpleParticleType};
 use crate::position::BlockPos;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::block::FluidKind;
 use crate::world::level::LevelContext;
 
@@ -197,67 +194,35 @@ impl SingleQuadParticle for DripstoneFallAndLandParticle {
     }
 }
 
-pub struct DripstoneFallProvider {
-    sprites: Rc<dyn SpriteSet>,
+pub(in crate::particles) fn dripstone_fall_lava(
     land_particle: Rc<ParticleType<SimpleParticleType>>,
-    fluid_kind: FluidKind,
+) -> SpriteRegistration<SimpleParticleType, DripstoneFallAndLandParticle> {
+    dripstone_fall(land_particle, FluidKind::Lava)
 }
 
-impl ParticleProvider<SimpleParticleType> for DripstoneFallProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
+pub(in crate::particles) fn dripstone_fall_water(
+    land_particle: Rc<ParticleType<SimpleParticleType>>,
+) -> SpriteRegistration<SimpleParticleType, DripstoneFallAndLandParticle> {
+    dripstone_fall(land_particle, FluidKind::Water)
+}
+
+fn dripstone_fall(
+    land_particle: Rc<ParticleType<SimpleParticleType>>,
+    fluid_kind: FluidKind,
+) -> SpriteRegistration<SimpleParticleType, DripstoneFallAndLandParticle> {
+    SpriteRegistration::capturing(move |sprites, _, _, position, _, random| {
+        let sprite = sprites.get_random(random);
         let mut particle = DripstoneFallAndLandParticle::new(
             position,
             sprite,
-            SimpleParticleType::new(Rc::clone(&self.land_particle)),
-            self.fluid_kind,
+            SimpleParticleType::new(Rc::clone(&land_particle)),
+            fluid_kind,
         );
-        particle.set_color(if self.fluid_kind == FluidKind::Lava {
+        particle.set_color(if fluid_kind == FluidKind::Lava {
             [1.0, 0.2857143, 0.083333336]
         } else {
             [0.2, 0.3, 1.0]
         });
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct DripstoneFallParticleRegistration {
-    land_particle: Rc<ParticleType<SimpleParticleType>>,
-    fluid_kind: FluidKind,
-}
-
-impl DripstoneFallParticleRegistration {
-    pub(in crate::particles) fn lava(land_particle: Rc<ParticleType<SimpleParticleType>>) -> Self {
-        Self {
-            land_particle,
-            fluid_kind: FluidKind::Lava,
-        }
-    }
-
-    pub(in crate::particles) fn water(land_particle: Rc<ParticleType<SimpleParticleType>>) -> Self {
-        Self {
-            land_particle,
-            fluid_kind: FluidKind::Water,
-        }
-    }
-}
-
-impl SpriteParticleRegistration<SimpleParticleType> for DripstoneFallParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(DripstoneFallProvider {
-            sprites: sprite_set,
-            land_particle: Rc::clone(&self.land_particle),
-            fluid_kind: self.fluid_kind,
-        })
-    }
+        particle
+    })
 }

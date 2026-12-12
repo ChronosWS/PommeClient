@@ -1,25 +1,20 @@
 //! Concrete Vanilla Flame behavior, independent of engine/runtime adoption.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -163,78 +158,14 @@ impl SingleQuadParticle for FlameParticle {
     }
 }
 
-/// Rust spelling of Vanilla `FlameParticle.Provider`.
-pub struct FlameProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const FLAME: SpriteRegistration<SimpleParticleType, FlameParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        FlameParticle::new(position, auxiliary, sprites.get_random(random))
+    });
 
-impl FlameProvider {
-    pub fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for FlameProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(FlameParticle::new(
-            position, auxiliary, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct FlameParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for FlameParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(FlameProvider::new(sprite_set))
-    }
-}
-
-/// Rust spelling of Vanilla `FlameParticle.SmallFlameProvider`.
-struct SmallFlameProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl SmallFlameProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for SmallFlameProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = FlameParticle::new(position, auxiliary, sprite);
-        particle.scale(0.5_f32);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SmallFlameParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SmallFlameParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SmallFlameProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const SMALL_FLAME: SpriteRegistration<SimpleParticleType, FlameParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        let mut particle = FlameParticle::new(position, auxiliary, sprites.get_random(random));
+        particle.scale(0.5);
+        particle
+    });

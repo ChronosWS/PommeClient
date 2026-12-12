@@ -1,25 +1,20 @@
-//! Concrete Vanilla Crit behavior and its three description-bound providers.
-
-use std::cell::RefCell;
-use std::rc::Rc;
+//! Concrete Vanilla Crit behavior and its sprite registrations.
 
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors]
@@ -186,121 +181,32 @@ impl SingleQuadParticle for CritParticle {
     }
 }
 
-/// Rust spelling of Vanilla `CritParticle.Provider`.
-pub struct CritProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const CRIT: SpriteRegistration<SimpleParticleType, CritParticle> =
+    SpriteRegistration::new(|sprites, _, world, position, auxiliary, random| {
+        let sprite = sprites.get_random(random);
+        CritParticle::new(world, position, auxiliary, sprite)
+    });
 
-impl CritProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for CritProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let particle = CritParticle::new(world, position, auxiliary, sprite);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-/// Rust spelling of Vanilla `CritParticle.MagicProvider`.
-pub struct MagicProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl MagicProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for MagicProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
+pub(in crate::particles) const ENCHANTED_HIT: SpriteRegistration<SimpleParticleType, CritParticle> =
+    SpriteRegistration::new(|sprites, _, world, position, auxiliary, random| {
+        let sprite = sprites.get_random(random);
         let mut particle = CritParticle::new(world, position, auxiliary, sprite);
         particle.color[0] *= 0.3;
         particle.color[1] *= 0.8;
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
+        particle
+    });
 
-/// Rust spelling of Vanilla `CritParticle.DamageIndicatorProvider`.
-pub struct DamageIndicatorProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl DamageIndicatorProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for DamageIndicatorProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = CritParticle::new(
-            world,
-            position,
-            DVec3::new(auxiliary.x, auxiliary.y + 1.0, auxiliary.z),
-            sprite,
-        );
-        particle.set_lifetime(20);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct CritParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for CritParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(CritProvider::new(sprite_set))
-    }
-}
-
-pub(in crate::particles) struct EnchantedHitParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for EnchantedHitParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(MagicProvider::new(sprite_set))
-    }
-}
-
-pub(in crate::particles) struct DamageIndicatorParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for DamageIndicatorParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(DamageIndicatorProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const DAMAGE_INDICATOR: SpriteRegistration<
+    SimpleParticleType,
+    CritParticle,
+> = SpriteRegistration::new(|sprites, _, world, position, auxiliary, random| {
+    let sprite = sprites.get_random(random);
+    let mut particle = CritParticle::new(
+        world,
+        position,
+        DVec3::new(auxiliary.x, auxiliary.y + 1.0, auxiliary.z),
+        sprite,
+    );
+    particle.set_lifetime(20);
+    particle
+});

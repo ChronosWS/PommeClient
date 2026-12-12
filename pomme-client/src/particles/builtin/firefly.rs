@@ -1,16 +1,12 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
@@ -18,7 +14,6 @@ use super::super::single_quad_particle::{
 use super::super::types::SimpleParticleType;
 use crate::position::BlockPos;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors]
@@ -204,19 +199,8 @@ impl SingleQuadParticle for FireflyParticle {
     }
 }
 
-pub struct FireflyProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for FireflyProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
+pub(in crate::particles) const FIREFLY: SpriteRegistration<SimpleParticleType, FireflyParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
         let x = 0.5 - random.next_double();
         let y = if random.next_boolean() {
             auxiliary.y
@@ -224,24 +208,10 @@ impl ParticleProvider<SimpleParticleType> for FireflyProvider {
             -auxiliary.y
         };
         let z = 0.5 - random.next_double();
-        let sprite = self.sprites.get_random(random);
+        let sprite = sprites.get_random(random);
         let mut particle = FireflyParticle::new(position, DVec3::new(x, y, z), sprite);
         particle.set_lifetime(random.next_int(101) as u32 + 200);
         particle.scale(1.5);
         particle.set_alpha(0.0);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct FireflyParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for FireflyParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(FireflyProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+        particle
+    });

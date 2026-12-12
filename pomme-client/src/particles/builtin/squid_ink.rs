@@ -1,18 +1,14 @@
 //! Concrete Vanilla squid ink behavior and description-bound sprite providers.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
@@ -20,7 +16,6 @@ use super::super::single_quad_particle::{
 use super::super::types::SimpleParticleType;
 use crate::position::BlockPos;
 use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(speed_up_when_y_motion_is_blocked,))]
@@ -211,81 +206,14 @@ impl SingleQuadParticle for SquidInkParticle {
     }
 }
 
-/// Rust spelling of Vanilla `SquidInkParticle.Provider`.
-pub struct SquidInkProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const SQUID_INK: SpriteRegistration<SimpleParticleType, SquidInkParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+        SquidInkParticle::new(position, auxiliary, 0xff00_0000, Rc::clone(sprites))
+    });
 
-impl SquidInkProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for SquidInkProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(SquidInkParticle::new(
-            position,
-            auxiliary,
-            0xff00_0000,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
-
-pub struct GlowInkProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl GlowInkProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for GlowInkProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(SquidInkParticle::new(
-            position,
-            auxiliary,
-            0xff33_cc99,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
-
-pub(in crate::particles) struct SquidInkParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SquidInkParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SquidInkProvider::new(sprite_set))
-    }
-}
-
-pub(in crate::particles) struct GlowSquidInkParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for GlowSquidInkParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(GlowInkProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const GLOW_SQUID_INK: SpriteRegistration<
+    SimpleParticleType,
+    SquidInkParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    SquidInkParticle::new(position, auxiliary, 0xff33_cc99, Rc::clone(sprites))
+});

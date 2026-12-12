@@ -1,25 +1,22 @@
 //! Concrete Vanilla EmissiveRisingParticle behavior with owned simulation
 //! state.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -199,69 +196,21 @@ impl SingleQuadParticle for EmissiveRisingParticle {
     }
 }
 
-struct Provider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const SOUL: SpriteRegistration<
+    SimpleParticleType,
+    EmissiveRisingParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    let mut particle = EmissiveRisingParticle::new(position, auxiliary, Rc::clone(sprites));
+    particle.set_alpha(1.0);
+    particle
+});
 
-impl ParticleProvider<SimpleParticleType> for Provider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle =
-            EmissiveRisingParticle::new(position, auxiliary, Rc::clone(&self.sprites));
-        particle.set_alpha(1.0);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SoulParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SoulParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(Provider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-struct EmissiveProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for EmissiveProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle =
-            EmissiveRisingParticle::new(position, auxiliary, Rc::clone(&self.sprites));
-        particle.set_alpha(1.0);
-        particle.is_glowing = true;
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SculkSoulParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SculkSoulParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(EmissiveProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const SCULK_SOUL: SpriteRegistration<
+    SimpleParticleType,
+    EmissiveRisingParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    let mut particle = EmissiveRisingParticle::new(position, auxiliary, Rc::clone(sprites));
+    particle.set_alpha(1.0);
+    particle.is_glowing = true;
+    particle
+});

@@ -1,20 +1,17 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{Particle, ParticleRef, bounds_at, set_particle_size};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::power_particle_option::PowerParticleOption;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(gravity, speed_up_when_y_motion_is_blocked))]
@@ -195,38 +192,11 @@ impl SingleQuadParticle for DragonBreathParticle {
     }
 }
 
-pub(crate) struct DragonBreathProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl DragonBreathProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<PowerParticleOption> for DragonBreathProvider {
-    fn create_particle(
-        &self,
-        options: &PowerParticleOption,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle = DragonBreathParticle::new(position, auxiliary, Rc::clone(&self.sprites));
-        particle.set_power(options.get_power());
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct DragonBreathParticleRegistration;
-
-impl SpriteParticleRegistration<PowerParticleOption> for DragonBreathParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<PowerParticleOption>> {
-        Rc::new(DragonBreathProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const DRAGON_BREATH: SpriteRegistration<
+    PowerParticleOption,
+    DragonBreathParticle,
+> = SpriteRegistration::new(|sprites, options, _, position, auxiliary, _| {
+    let mut particle = DragonBreathParticle::new(position, auxiliary, Rc::clone(sprites));
+    particle.set_power(options.get_power());
+    particle
+});

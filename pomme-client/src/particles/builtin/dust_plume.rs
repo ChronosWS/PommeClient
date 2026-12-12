@@ -1,24 +1,21 @@
 //! Concrete Vanilla DustPlumeParticle with its inherited BaseAshSmoke behavior.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(speed_up_when_y_motion_is_blocked))]
@@ -194,36 +191,9 @@ impl SingleQuadParticle for DustPlumeParticle {
     }
 }
 
-pub struct DustPlumeProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for DustPlumeProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(DustPlumeParticle::new(
-            position,
-            auxiliary,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
-
-pub(in crate::particles) struct DustPlumeParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for DustPlumeParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(DustPlumeProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const DUST_PLUME: SpriteRegistration<
+    SimpleParticleType,
+    DustPlumeParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    DustPlumeParticle::new(position, auxiliary, Rc::clone(sprites))
+});

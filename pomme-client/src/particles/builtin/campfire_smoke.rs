@@ -1,21 +1,16 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
-use super::super::particle::{Particle, ParticleRef, bounds_at, set_particle_size};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -181,68 +176,16 @@ impl SingleQuadParticle for CampfireSmokeParticle {
     }
 }
 
-pub struct CosyProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const COSY: SpriteRegistration<SimpleParticleType, CampfireSmokeParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        let sprite = sprites.get_random(random);
+        CampfireSmokeParticle::new(position, auxiliary, false, sprite)
+    });
 
-impl ParticleProvider<SimpleParticleType> for CosyProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(CampfireSmokeParticle::new(
-            position, auxiliary, false, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct CosyParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for CosyParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(CosyProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct SignalProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for SignalProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(CampfireSmokeParticle::new(
-            position, auxiliary, true, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct SignalParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SignalParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SignalProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const SIGNAL: SpriteRegistration<
+    SimpleParticleType,
+    CampfireSmokeParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    let sprite = sprites.get_random(random);
+    CampfireSmokeParticle::new(position, auxiliary, true, sprite)
+});

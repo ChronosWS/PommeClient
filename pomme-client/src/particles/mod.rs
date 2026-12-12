@@ -48,7 +48,7 @@ pub(crate) use self::particle_types::ParticleTypes;
     reason = "Some contract exports await producer and renderer adoption"
 )]
 pub use self::{
-    builtin::{FlameParticle, FlameProvider, SmokeParticle, SmokeProvider},
+    builtin::FlameParticle,
     contract_exemplars::{
         ExemplarError, FireworkSpark, contract_exemplar, contract_exemplar_firework,
         contract_exemplar_flame, contract_exemplar_smoke, contract_registry_exemplar,

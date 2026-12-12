@@ -1,25 +1,22 @@
 //! Source SculkChargePopParticle and its Simple provider (not sculk_charge's
 //! roll payload).
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -184,35 +181,13 @@ impl SingleQuadParticle for SculkChargePopParticle {
     }
 }
 
-pub struct SculkChargePopProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-impl ParticleProvider<SimpleParticleType> for SculkChargePopProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle =
-            SculkChargePopParticle::new(position, auxiliary, Rc::clone(&self.sprites));
-        particle.set_alpha(1.0_f32);
-        particle.set_velocity(auxiliary);
-        particle.set_lifetime(random.next_int(4) as u32 + 6);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SculkChargePopParticleRegistration;
-impl SpriteParticleRegistration<SimpleParticleType> for SculkChargePopParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SculkChargePopProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const SCULK_CHARGE_POP: SpriteRegistration<
+    SimpleParticleType,
+    SculkChargePopParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    let mut particle = SculkChargePopParticle::new(position, auxiliary, Rc::clone(sprites));
+    particle.set_alpha(1.0_f32);
+    particle.set_velocity(auxiliary);
+    particle.set_lifetime(random.next_int(4) as u32 + 6);
+    particle
+});

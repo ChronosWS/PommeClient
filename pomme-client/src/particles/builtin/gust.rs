@@ -1,18 +1,14 @@
 //! Concrete Vanilla Gust particle and its two canonical sprite providers.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
@@ -20,7 +16,6 @@ use super::super::single_quad_particle::{
 use super::super::types::SimpleParticleType;
 use crate::physics::aabb::Aabb;
 use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -176,67 +171,14 @@ impl SingleQuadParticle for GustParticle {
     }
 }
 
-pub struct GustProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const GUST: SpriteRegistration<SimpleParticleType, GustParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, _, _| {
+        GustParticle::new(position, Rc::clone(sprites))
+    });
 
-impl ParticleProvider<SimpleParticleType> for GustProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(GustParticle::new(
-            position,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
-
-pub(in crate::particles) struct GustParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for GustParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(GustProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct SmallGustProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for SmallGustProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle = GustParticle::new(position, Rc::clone(&self.sprites));
+pub(in crate::particles) const SMALL_GUST: SpriteRegistration<SimpleParticleType, GustParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, _, _| {
+        let mut particle = GustParticle::new(position, Rc::clone(sprites));
         particle.scale(0.15);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SmallGustParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SmallGustParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SmallGustProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+        particle
+    });

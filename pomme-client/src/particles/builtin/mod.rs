@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::particle_types::ParticleTypes;
 use super::resources::{MappedParticleResources, ParticleResources};
 
-mod ash;
+mod ash_smoke;
 mod attack_sweep;
 mod bubble_column;
 mod bubble_pop;
@@ -40,7 +40,6 @@ mod portal;
 mod reverse_portal;
 mod sculk_charge_pop;
 mod simple_vertical;
-mod smoke;
 mod snowflake;
 mod soul;
 mod spit;
@@ -54,295 +53,177 @@ mod trial_spawner_detection;
 mod vault_connection;
 mod wake;
 mod water_drop;
-mod white_ash;
 
-use self::ash::AshParticleRegistration;
-use self::attack_sweep::AttackSweepParticleRegistration;
-use self::bubble_column::{
-    BubbleColumnUpParticleRegistration, WaterCurrentDownParticleRegistration,
-};
-use self::bubble_pop::BubblePopParticleRegistration;
-use self::campfire_smoke::{CosyParticleRegistration, SignalParticleRegistration};
-use self::crit::{
-    CritParticleRegistration, DamageIndicatorParticleRegistration, EnchantedHitParticleRegistration,
-};
-use self::dragon_breath::DragonBreathParticleRegistration;
+pub(super) use self::ash_smoke::SMOKE;
+use self::ash_smoke::{ASH, LARGE_SMOKE, WHITE_ASH, WHITE_SMOKE};
+use self::attack_sweep::ATTACK_SWEEP;
+use self::bubble_column::{BUBBLE_COLUMN_UP, WATER_CURRENT_DOWN};
+use self::bubble_pop::BUBBLE_POP;
+use self::campfire_smoke::{COSY, SIGNAL};
+use self::crit::{CRIT, DAMAGE_INDICATOR, ENCHANTED_HIT};
+use self::dragon_breath::DRAGON_BREATH;
 use self::drip::{
-    DripFallParticleRegistration, DripHangParticleRegistration, DripLandParticleRegistration,
+    DRIP_FALL_SPORE_BLOSSOM, DRIP_LAND_HONEY, DRIP_LAND_LAVA, DRIP_LAND_OBSIDIAN_TEAR,
+    drip_fall_honey, drip_fall_lava, drip_fall_obsidian_tear, drip_fall_water, drip_hang_honey,
+    drip_hang_lava, drip_hang_obsidian_tear, drip_hang_water,
 };
-use self::dripstone_fall::DripstoneFallParticleRegistration;
-use self::dust::DustParticleRegistration;
-use self::dust_color_transition::DustColorTransitionParticleRegistration;
-use self::dust_plume::DustPlumeParticleRegistration;
-pub(super) use self::end_rod::EndRodParticleRegistration;
-use self::explode::ExplodeParticleRegistration;
+use self::dripstone_fall::{dripstone_fall_lava, dripstone_fall_water};
+use self::dust::DUST;
+use self::dust_color_transition::DUST_COLOR_TRANSITION;
+use self::dust_plume::DUST_PLUME;
+pub(super) use self::end_rod::END_ROD;
+use self::explode::EXPLODE;
 use self::falling_dust::FallingDustParticleRegistration;
-use self::falling_leaves::{CherryParticleRegistration, PaleOakParticleRegistration};
-use self::firefly::FireflyParticleRegistration;
-use self::firework_spark::SparkParticleRegistration;
-pub(super) use self::flame::FlameParticleRegistration;
-use self::flame::SmallFlameParticleRegistration;
-pub use self::flame::{FlameParticle, FlameProvider};
-use self::fly_straight_towards::OminousSpawningParticleRegistration;
-use self::fly_towards_position::{EnchantParticleRegistration, NautilusParticleRegistration};
-use self::glow::{
-    GlowParticleRegistration, ScrapeParticleRegistration, WaxOffParticleRegistration,
-    WaxOnParticleRegistration,
-};
-use self::gust::{GustParticleRegistration, SmallGustParticleRegistration};
+use self::falling_leaves::{CHERRY, PALE_OAK};
+use self::firefly::FIREFLY;
+use self::firework_spark::SPARK;
+pub use self::flame::FlameParticle;
+pub(super) use self::flame::{FLAME, SMALL_FLAME};
+use self::fly_straight_towards::OMINOUS_SPAWNING;
+use self::fly_towards_position::{ENCHANT, NAUTILUS};
+use self::glow::{GLOW, SCRAPE, WAX_OFF, WAX_ON};
+use self::gust::{GUST, SMALL_GUST};
 use self::gust_seed::GustSeedProvider;
-use self::heart::{AngryVillagerParticleRegistration, HeartParticleRegistration};
-use self::huge_explosion::HugeExplosionParticleRegistration;
+use self::heart::{ANGRY_VILLAGER, HEART};
+use self::huge_explosion::HUGE_EXPLOSION;
 use self::huge_explosion_seed::HugeExplosionSeedProvider;
-use self::lava::LavaParticleRegistration;
-use self::nectar_fall::NectarFallParticleRegistration;
-use self::note::NoteParticleRegistration;
-use self::noxious_gas::NoxiousGasParticleRegistration;
-use self::portal::PortalParticleRegistration;
-use self::reverse_portal::ReversePortalParticleRegistration;
-use self::sculk_charge_pop::SculkChargePopParticleRegistration;
-use self::simple_vertical::{
-    PauseMobGrowthParticleRegistration, ResetMobGrowthParticleRegistration,
-};
-pub(super) use self::smoke::SmokeParticleRegistration;
-use self::smoke::{LargeSmokeParticleRegistration, WhiteSmokeParticleRegistration};
-pub use self::smoke::{SmokeParticle, SmokeProvider};
-use self::spit::SpitParticleRegistration;
-use self::squid_ink::{GlowSquidInkParticleRegistration, SquidInkParticleRegistration};
-use self::sulfur_bubble::SulfurBubbleParticleRegistration;
-use self::suspended::{
-    CrimsonSporeParticleRegistration, SporeBlossomAirParticleRegistration,
-    UnderwaterParticleRegistration, WarpedSporeParticleRegistration,
-};
-use self::suspended_town::{
-    DolphinParticleRegistration, HappyVillagerParticleRegistration,
-    SuspendedTownParticleRegistration,
-};
+use self::lava::lava_particle;
+use self::nectar_fall::NECTAR_FALL;
+use self::note::NOTE;
+use self::noxious_gas::NOXIOUS_GAS;
+use self::portal::PORTAL;
+use self::reverse_portal::REVERSE_PORTAL;
+use self::sculk_charge_pop::SCULK_CHARGE_POP;
+use self::simple_vertical::{PAUSE_MOB_GROWTH, RESET_MOB_GROWTH};
+use self::spit::SPIT;
+use self::squid_ink::{GLOW_SQUID_INK, SQUID_INK};
+use self::sulfur_bubble::SULFUR_BUBBLE;
+use self::suspended::{CRIMSON_SPORE, SPORE_BLOSSOM_AIR, UNDERWATER, WARPED_SPORE};
+use self::suspended_town::{DOLPHIN, HAPPY_VILLAGER, SUSPENDED_TOWN};
 pub(crate) use self::terrain::TerrainParticle;
 use self::terrain::{DustPillarProvider, TerrainProvider};
-use self::totem::TotemParticleRegistration;
-use self::trial_spawner_detection::TrialSpawnerDetectionParticleRegistration;
-use self::vault_connection::VaultConnectionParticleRegistration;
-use self::wake::WakeParticleRegistration;
-use self::water_drop::SplashParticleRegistration;
-use self::white_ash::WhiteAshParticleRegistration;
+use self::totem::TOTEM;
+use self::trial_spawner_detection::TRIAL_SPAWNER_DETECTION;
+use self::vault_connection::VAULT_CONNECTION;
+use self::wake::WAKE;
+use self::water_drop::SPLASH;
 
 pub(crate) fn register_builtin_providers(
     types: &ParticleTypes,
     resources: &mut MappedParticleResources,
 ) {
-    resources
-        .register_sprite_provider(Rc::clone(&types.cherry_leaves), &CherryParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.pale_oak_leaves),
-        &PaleOakParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.firework), &SparkParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.sculk_charge_pop),
-        &SculkChargePopParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.fishing), &WakeParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.totem_of_undying),
-        &TotemParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.squid_ink), &SquidInkParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.glow_squid_ink),
-        &GlowSquidInkParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.dust), &DustParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.smoke), &SmokeParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.flame), &FlameParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.soul_fire_flame),
-        &FlameParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.copper_fire_flame),
-        &FlameParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.end_rod), &EndRodParticleRegistration);
+    resources.register_sprite_provider(Rc::clone(&types.cherry_leaves), &CHERRY);
+    resources.register_sprite_provider(Rc::clone(&types.pale_oak_leaves), &PALE_OAK);
+    resources.register_sprite_provider(Rc::clone(&types.firework), &SPARK);
+    resources.register_sprite_provider(Rc::clone(&types.sculk_charge_pop), &SCULK_CHARGE_POP);
+    resources.register_sprite_provider(Rc::clone(&types.fishing), &WAKE);
+    resources.register_sprite_provider(Rc::clone(&types.totem_of_undying), &TOTEM);
+    resources.register_sprite_provider(Rc::clone(&types.squid_ink), &SQUID_INK);
+    resources.register_sprite_provider(Rc::clone(&types.glow_squid_ink), &GLOW_SQUID_INK);
+    resources.register_sprite_provider(Rc::clone(&types.dust), &DUST);
+    resources.register_sprite_provider(Rc::clone(&types.smoke), &SMOKE);
+    resources.register_sprite_provider(Rc::clone(&types.flame), &FLAME);
+    resources.register_sprite_provider(Rc::clone(&types.soul_fire_flame), &FLAME);
+    resources.register_sprite_provider(Rc::clone(&types.copper_fire_flame), &FLAME);
+    resources.register_sprite_provider(Rc::clone(&types.end_rod), &END_ROD);
     resources.register(Rc::clone(&types.block), Rc::new(TerrainProvider));
-    resources.register_sprite_provider(
-        Rc::clone(&types.small_flame),
-        &SmallFlameParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.large_smoke),
-        &LargeSmokeParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.campfire_cosy_smoke),
-        &CosyParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.campfire_signal_smoke),
-        &SignalParticleRegistration,
-    );
+    resources.register_sprite_provider(Rc::clone(&types.small_flame), &SMALL_FLAME);
+    resources.register_sprite_provider(Rc::clone(&types.large_smoke), &LARGE_SMOKE);
+    resources.register_sprite_provider(Rc::clone(&types.campfire_cosy_smoke), &COSY);
+    resources.register_sprite_provider(Rc::clone(&types.campfire_signal_smoke), &SIGNAL);
     resources.register_sprite_provider(
         Rc::clone(&types.lava),
-        &LavaParticleRegistration::new(Rc::clone(&types.smoke)),
+        &lava_particle(Rc::clone(&types.smoke)),
     );
-    resources.register_sprite_provider(
-        Rc::clone(&types.underwater),
-        &UnderwaterParticleRegistration,
-    );
+    resources.register_sprite_provider(Rc::clone(&types.underwater), &UNDERWATER);
     resources.register_sprite_provider(
         Rc::clone(&types.dripping_water),
-        &DripHangParticleRegistration::water(Rc::clone(&types.falling_water)),
+        &drip_hang_water(Rc::clone(&types.falling_water)),
     );
     resources.register_sprite_provider(
         Rc::clone(&types.falling_water),
-        &DripFallParticleRegistration::water(Rc::clone(&types.splash)),
+        &drip_fall_water(Rc::clone(&types.splash)),
     );
-    resources.register_sprite_provider(Rc::clone(&types.splash), &SplashParticleRegistration);
+    resources.register_sprite_provider(Rc::clone(&types.splash), &SPLASH);
     resources.register_sprite_provider(
         Rc::clone(&types.dripping_lava),
-        &DripHangParticleRegistration::lava(Rc::clone(&types.falling_lava)),
+        &drip_hang_lava(Rc::clone(&types.falling_lava)),
     );
     resources.register_sprite_provider(
         Rc::clone(&types.falling_lava),
-        &DripFallParticleRegistration::lava(Rc::clone(&types.landing_lava)),
+        &drip_fall_lava(Rc::clone(&types.landing_lava)),
     );
-    resources.register_sprite_provider(
-        Rc::clone(&types.landing_lava),
-        &DripLandParticleRegistration::lava(),
-    );
+    resources.register_sprite_provider(Rc::clone(&types.landing_lava), &DRIP_LAND_LAVA);
     resources.register_sprite_provider(
         Rc::clone(&types.dripping_obsidian_tear),
-        &DripHangParticleRegistration::obsidian_tear(Rc::clone(&types.falling_obsidian_tear)),
+        &drip_hang_obsidian_tear(Rc::clone(&types.falling_obsidian_tear)),
     );
     resources.register_sprite_provider(
         Rc::clone(&types.falling_obsidian_tear),
-        &DripFallParticleRegistration::obsidian_tear(Rc::clone(&types.landing_obsidian_tear)),
+        &drip_fall_obsidian_tear(Rc::clone(&types.landing_obsidian_tear)),
     );
     resources.register_sprite_provider(
         Rc::clone(&types.landing_obsidian_tear),
-        &DripLandParticleRegistration::obsidian_tear(),
+        &DRIP_LAND_OBSIDIAN_TEAR,
     );
     resources.register_sprite_provider(
         Rc::clone(&types.dripping_honey),
-        &DripHangParticleRegistration::honey(Rc::clone(&types.falling_honey)),
+        &drip_hang_honey(Rc::clone(&types.falling_honey)),
     );
     resources.register_sprite_provider(
         Rc::clone(&types.falling_honey),
-        &DripFallParticleRegistration::honey(Rc::clone(&types.landing_honey)),
+        &drip_fall_honey(Rc::clone(&types.landing_honey)),
     );
-    resources.register_sprite_provider(
-        Rc::clone(&types.landing_honey),
-        &DripLandParticleRegistration::honey(),
-    );
-    resources.register_sprite_provider(Rc::clone(&types.portal), &PortalParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.enchant), &EnchantParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.reverse_portal),
-        &ReversePortalParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.bubble_column_up),
-        &BubbleColumnUpParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.current_down),
-        &WaterCurrentDownParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.mycelium),
-        &SuspendedTownParticleRegistration,
-    );
+    resources.register_sprite_provider(Rc::clone(&types.landing_honey), &DRIP_LAND_HONEY);
+    resources.register_sprite_provider(Rc::clone(&types.portal), &PORTAL);
+    resources.register_sprite_provider(Rc::clone(&types.enchant), &ENCHANT);
+    resources.register_sprite_provider(Rc::clone(&types.reverse_portal), &REVERSE_PORTAL);
+    resources.register_sprite_provider(Rc::clone(&types.bubble_column_up), &BUBBLE_COLUMN_UP);
+    resources.register_sprite_provider(Rc::clone(&types.current_down), &WATER_CURRENT_DOWN);
+    resources.register_sprite_provider(Rc::clone(&types.mycelium), &SUSPENDED_TOWN);
     resources.register_sprite_provider(
         Rc::clone(&types.falling_spore_blossom),
-        &DripFallParticleRegistration::spore_blossom(),
+        &DRIP_FALL_SPORE_BLOSSOM,
     );
-    resources.register_sprite_provider(
-        Rc::clone(&types.spore_blossom_air),
-        &SporeBlossomAirParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.white_smoke),
-        &WhiteSmokeParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.happy_villager),
-        &HappyVillagerParticleRegistration,
-    );
+    resources.register_sprite_provider(Rc::clone(&types.spore_blossom_air), &SPORE_BLOSSOM_AIR);
+    resources.register_sprite_provider(Rc::clone(&types.white_smoke), &WHITE_SMOKE);
+    resources.register_sprite_provider(Rc::clone(&types.happy_villager), &HAPPY_VILLAGER);
     resources.register_sprite_provider(
         Rc::clone(&types.dust_color_transition),
-        &DustColorTransitionParticleRegistration,
+        &DUST_COLOR_TRANSITION,
     );
-    resources.register_sprite_provider(
-        Rc::clone(&types.sulfur_bubbles),
-        &SulfurBubbleParticleRegistration,
-    );
+    resources.register_sprite_provider(Rc::clone(&types.sulfur_bubbles), &SULFUR_BUBBLE);
     resources.register_sprite_provider(
         Rc::clone(&types.falling_dust),
         &FallingDustParticleRegistration,
     );
-    resources.register_sprite_provider(
-        Rc::clone(&types.composter),
-        &suspended_town::ComposterFillParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.wax_on), &WaxOnParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.wax_off), &WaxOffParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.scrape), &ScrapeParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.electric_spark),
-        &glow::ElectricSparkParticleRegistration,
-    );
+    resources
+        .register_sprite_provider(Rc::clone(&types.composter), &suspended_town::COMPOSTER_FILL);
+    resources.register_sprite_provider(Rc::clone(&types.wax_on), &WAX_ON);
+    resources.register_sprite_provider(Rc::clone(&types.wax_off), &WAX_OFF);
+    resources.register_sprite_provider(Rc::clone(&types.scrape), &SCRAPE);
+    resources.register_sprite_provider(Rc::clone(&types.electric_spark), &glow::ELECTRIC_SPARK);
     resources.register(Rc::clone(&types.dust_pillar), Rc::new(DustPillarProvider));
-    resources.register_sprite_provider(
-        Rc::clone(&types.egg_crack),
-        &suspended_town::EggCrackParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.explosion),
-        &HugeExplosionParticleRegistration,
-    );
+    resources.register_sprite_provider(Rc::clone(&types.egg_crack), &suspended_town::EGG_CRACK);
+    resources.register_sprite_provider(Rc::clone(&types.explosion), &HUGE_EXPLOSION);
     resources.register(
         Rc::clone(&types.explosion_emitter),
         Rc::new(HugeExplosionSeedProvider::new(Rc::clone(&types.explosion))),
     );
-    resources.register_sprite_provider(
-        Rc::clone(&types.dragon_breath),
-        &DragonBreathParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.heart), &HeartParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.note), &NoteParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.crit), &CritParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.enchanted_hit),
-        &EnchantedHitParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.damage_indicator),
-        &DamageIndicatorParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.sweep_attack),
-        &AttackSweepParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.angry_villager),
-        &AngryVillagerParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.sonic_boom),
-        &huge_explosion::SonicBoomParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.snowflake),
-        &snowflake::SnowflakeParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.soul), &soul::SoulParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.sculk_soul),
-        &soul::SculkSoulParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.gust), &GustParticleRegistration);
-    resources
-        .register_sprite_provider(Rc::clone(&types.small_gust), &SmallGustParticleRegistration);
+    resources.register_sprite_provider(Rc::clone(&types.dragon_breath), &DRAGON_BREATH);
+    resources.register_sprite_provider(Rc::clone(&types.heart), &HEART);
+    resources.register_sprite_provider(Rc::clone(&types.note), &NOTE);
+    resources.register_sprite_provider(Rc::clone(&types.crit), &CRIT);
+    resources.register_sprite_provider(Rc::clone(&types.enchanted_hit), &ENCHANTED_HIT);
+    resources.register_sprite_provider(Rc::clone(&types.damage_indicator), &DAMAGE_INDICATOR);
+    resources.register_sprite_provider(Rc::clone(&types.sweep_attack), &ATTACK_SWEEP);
+    resources.register_sprite_provider(Rc::clone(&types.angry_villager), &ANGRY_VILLAGER);
+    resources.register_sprite_provider(Rc::clone(&types.sonic_boom), &huge_explosion::SONIC_BOOM);
+    resources.register_sprite_provider(Rc::clone(&types.snowflake), &snowflake::SNOWFLAKE);
+    resources.register_sprite_provider(Rc::clone(&types.soul), &soul::SOUL);
+    resources.register_sprite_provider(Rc::clone(&types.sculk_soul), &soul::SCULK_SOUL);
+    resources.register_sprite_provider(Rc::clone(&types.gust), &GUST);
+    resources.register_sprite_provider(Rc::clone(&types.small_gust), &SMALL_GUST);
     resources.register(
         Rc::clone(&types.gust_emitter_large),
         Rc::new(GustSeedProvider::new(3.0, 7, 0, Rc::clone(&types.gust))),
@@ -351,76 +232,47 @@ pub(crate) fn register_builtin_providers(
         Rc::clone(&types.gust_emitter_small),
         Rc::new(GustSeedProvider::new(1.0, 3, 2, Rc::clone(&types.gust))),
     );
-    resources.register_sprite_provider(Rc::clone(&types.poof), &ExplodeParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.rain),
-        &water_drop::RainParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.ash), &AshParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.white_ash), &WhiteAshParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.spit), &SpitParticleRegistration);
-    resources
-        .register_sprite_provider(Rc::clone(&types.bubble_pop), &BubblePopParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.crimson_spore),
-        &CrimsonSporeParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.warped_spore),
-        &WarpedSporeParticleRegistration,
-    );
-    resources.register_sprite_provider(Rc::clone(&types.dolphin), &DolphinParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.glow), &GlowParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.firefly), &FireflyParticleRegistration);
-    resources.register_sprite_provider(Rc::clone(&types.nautilus), &NautilusParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.vault_connection),
-        &VaultConnectionParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.ominous_spawning),
-        &OminousSpawningParticleRegistration,
-    );
+    resources.register_sprite_provider(Rc::clone(&types.poof), &EXPLODE);
+    resources.register_sprite_provider(Rc::clone(&types.rain), &water_drop::RAIN);
+    resources.register_sprite_provider(Rc::clone(&types.ash), &ASH);
+    resources.register_sprite_provider(Rc::clone(&types.white_ash), &WHITE_ASH);
+    resources.register_sprite_provider(Rc::clone(&types.spit), &SPIT);
+    resources.register_sprite_provider(Rc::clone(&types.bubble_pop), &BUBBLE_POP);
+    resources.register_sprite_provider(Rc::clone(&types.crimson_spore), &CRIMSON_SPORE);
+    resources.register_sprite_provider(Rc::clone(&types.warped_spore), &WARPED_SPORE);
+    resources.register_sprite_provider(Rc::clone(&types.dolphin), &DOLPHIN);
+    resources.register_sprite_provider(Rc::clone(&types.glow), &GLOW);
+    resources.register_sprite_provider(Rc::clone(&types.firefly), &FIREFLY);
+    resources.register_sprite_provider(Rc::clone(&types.nautilus), &NAUTILUS);
+    resources.register_sprite_provider(Rc::clone(&types.vault_connection), &VAULT_CONNECTION);
+    resources.register_sprite_provider(Rc::clone(&types.ominous_spawning), &OMINOUS_SPAWNING);
     resources.register_sprite_provider(
         Rc::clone(&types.dripping_dripstone_lava),
-        &DripHangParticleRegistration::lava(Rc::clone(&types.falling_dripstone_lava)),
+        &drip_hang_lava(Rc::clone(&types.falling_dripstone_lava)),
     );
     resources.register_sprite_provider(
         Rc::clone(&types.dripping_dripstone_water),
-        &DripHangParticleRegistration::water(Rc::clone(&types.falling_dripstone_water)),
+        &drip_hang_water(Rc::clone(&types.falling_dripstone_water)),
     );
     resources.register_sprite_provider(
         Rc::clone(&types.falling_dripstone_lava),
-        &DripstoneFallParticleRegistration::lava(Rc::clone(&types.landing_lava)),
+        &dripstone_fall_lava(Rc::clone(&types.landing_lava)),
     );
     resources.register_sprite_provider(
         Rc::clone(&types.falling_dripstone_water),
-        &DripstoneFallParticleRegistration::water(Rc::clone(&types.splash)),
+        &dripstone_fall_water(Rc::clone(&types.splash)),
     );
-    resources.register_sprite_provider(
-        Rc::clone(&types.falling_nectar),
-        &NectarFallParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.pause_mob_growth),
-        &PauseMobGrowthParticleRegistration,
-    );
-    resources.register_sprite_provider(
-        Rc::clone(&types.reset_mob_growth),
-        &ResetMobGrowthParticleRegistration,
-    );
-    resources
-        .register_sprite_provider(Rc::clone(&types.dust_plume), &DustPlumeParticleRegistration);
-    resources.register_sprite_provider(
-        Rc::clone(&types.noxious_gas),
-        &NoxiousGasParticleRegistration,
-    );
+    resources.register_sprite_provider(Rc::clone(&types.falling_nectar), &NECTAR_FALL);
+    resources.register_sprite_provider(Rc::clone(&types.pause_mob_growth), &PAUSE_MOB_GROWTH);
+    resources.register_sprite_provider(Rc::clone(&types.reset_mob_growth), &RESET_MOB_GROWTH);
+    resources.register_sprite_provider(Rc::clone(&types.dust_plume), &DUST_PLUME);
+    resources.register_sprite_provider(Rc::clone(&types.noxious_gas), &NOXIOUS_GAS);
     resources.register_sprite_provider(
         Rc::clone(&types.trial_spawner_detection),
-        &TrialSpawnerDetectionParticleRegistration,
+        &TRIAL_SPAWNER_DETECTION,
     );
     resources.register_sprite_provider(
         Rc::clone(&types.trial_spawner_detection_ominous),
-        &TrialSpawnerDetectionParticleRegistration,
+        &TRIAL_SPAWNER_DETECTION,
     );
 }

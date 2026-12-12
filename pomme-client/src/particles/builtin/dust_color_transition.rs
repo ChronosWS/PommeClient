@@ -1,22 +1,17 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::{DVec3, Vec3};
 
 use super::super::dust_color_transition_options::DustColorTransitionOptions;
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, randomized_motion, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, randomized_motion, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -210,43 +205,9 @@ impl SingleQuadParticle for DustColorTransitionParticle {
     }
 }
 
-pub(crate) struct DustColorTransitionProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl DustColorTransitionProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<DustColorTransitionOptions> for DustColorTransitionProvider {
-    fn create_particle(
-        &self,
-        options: &DustColorTransitionOptions,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(DustColorTransitionParticle::new(
-            options,
-            position,
-            auxiliary,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
-
-pub(in crate::particles) struct DustColorTransitionParticleRegistration;
-
-impl SpriteParticleRegistration<DustColorTransitionOptions>
-    for DustColorTransitionParticleRegistration
-{
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<DustColorTransitionOptions>> {
-        Rc::new(DustColorTransitionProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const DUST_COLOR_TRANSITION: SpriteRegistration<
+    DustColorTransitionOptions,
+    DustColorTransitionParticle,
+> = SpriteRegistration::new(|sprites, options, _, position, auxiliary, _| {
+    DustColorTransitionParticle::new(options, position, auxiliary, Rc::clone(sprites))
+});

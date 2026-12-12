@@ -1,16 +1,12 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, resized_bounds, set_particle_size,
+    Particle, bounds_at, move_without_collision, resized_bounds, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
@@ -18,7 +14,6 @@ use super::super::single_quad_particle::{
 use super::super::types::SimpleParticleType;
 use crate::position::BlockPos;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::block::FluidKind;
 use crate::world::level::LevelContext;
 
@@ -208,39 +203,11 @@ impl SingleQuadParticle for SulfurBubbleParticle {
     }
 }
 
-pub struct SulfurBubbleProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for SulfurBubbleProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        // Vanilla passes yAux as za and ignores zAux.
-        Some(Rc::new(RefCell::new(SulfurBubbleParticle::new(
-            position,
-            auxiliary.x,
-            auxiliary.y,
-            sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct SulfurBubbleParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SulfurBubbleParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SulfurBubbleProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const SULFUR_BUBBLE: SpriteRegistration<
+    SimpleParticleType,
+    SulfurBubbleParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    let sprite = sprites.get_random(random);
+    // Vanilla passes yAux as za and ignores zAux.
+    SulfurBubbleParticle::new(position, auxiliary.x, auxiliary.y, sprite)
+});

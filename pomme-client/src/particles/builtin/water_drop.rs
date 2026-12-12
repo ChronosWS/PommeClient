@@ -1,16 +1,12 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, randomized_motion, resized_bounds, set_particle_size,
+    Particle, bounds_at, randomized_motion, resized_bounds, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
@@ -18,7 +14,6 @@ use super::super::single_quad_particle::{
 use super::super::types::SimpleParticleType;
 use crate::position::BlockPos;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(friction, speed_up_when_y_motion_is_blocked,))]
@@ -189,71 +184,19 @@ impl SingleQuadParticle for WaterDropParticle {
     }
 }
 
-pub struct SplashProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for SplashProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
+pub(in crate::particles) const SPLASH: SpriteRegistration<SimpleParticleType, WaterDropParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        let sprite = sprites.get_random(random);
         let mut particle = WaterDropParticle::new(position, sprite);
         particle.gravity = 0.04_f32;
         if auxiliary.y == 0.0 && (auxiliary.x != 0.0 || auxiliary.z != 0.0) {
             particle.velocity = DVec3::new(auxiliary.x, 0.1_f64, auxiliary.z);
         }
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
+        particle
+    });
 
-pub(in crate::particles) struct SplashParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SplashParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SplashProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct RainProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for RainProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(WaterDropParticle::new(
-            position, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct RainParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for RainParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(RainProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const RAIN: SpriteRegistration<SimpleParticleType, WaterDropParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, _, random| {
+        let sprite = sprites.get_random(random);
+        WaterDropParticle::new(position, sprite)
+    });

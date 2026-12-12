@@ -1,25 +1,20 @@
 //! Concrete Vanilla Heart behavior and its two description-bound providers.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors]
@@ -173,77 +168,18 @@ impl SingleQuadParticle for HeartParticle {
     }
 }
 
-/// Rust spelling of Vanilla `HeartParticle.Provider`.
-pub struct HeartProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const HEART: SpriteRegistration<SimpleParticleType, HeartParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, _, random| {
+        HeartParticle::new(position, sprites.get_random(random))
+    });
 
-impl HeartProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for HeartProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(HeartParticle::new(position, sprite))))
-    }
-}
-
-/// Rust spelling of Vanilla `HeartParticle.AngryVillagerProvider`.
-pub struct AngryVillagerProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl AngryVillagerProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for AngryVillagerProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle =
-            HeartParticle::new(DVec3::new(position.x, position.y + 0.5, position.z), sprite);
-        particle.set_color([1.0; 3]);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct HeartParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for HeartParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(HeartProvider::new(sprite_set))
-    }
-}
-
-pub(in crate::particles) struct AngryVillagerParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for AngryVillagerParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(AngryVillagerProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const ANGRY_VILLAGER: SpriteRegistration<
+    SimpleParticleType,
+    HeartParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    let sprite = sprites.get_random(random);
+    let mut particle =
+        HeartParticle::new(DVec3::new(position.x, position.y + 0.5, position.z), sprite);
+    particle.set_color([1.0; 3]);
+    particle
+});

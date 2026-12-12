@@ -1,14 +1,12 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{Particle, ParticleRef, bounds_at, resized_bounds, set_particle_size};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, resized_bounds, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
@@ -551,123 +549,93 @@ struct DripHangSettings {
     is_glowing: bool,
 }
 
-pub struct DripHangProvider {
-    sprites: Rc<dyn SpriteSet>,
+fn drip_hang(
     falling_particle: Rc<ParticleType<SimpleParticleType>>,
     settings: DripHangSettings,
-}
-
-impl ParticleProvider<SimpleParticleType> for DripHangProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
+) -> SpriteRegistration<SimpleParticleType, DripHangParticle> {
+    SpriteRegistration::capturing(move |sprites, _, _, position, _, random| {
+        let sprite = sprites.get_random(random);
         let mut particle = DripHangParticle::new(
             position,
             sprite,
-            SimpleParticleType::new(Rc::clone(&self.falling_particle)),
-            self.settings.fluid_kind,
-            self.settings.color,
-            self.settings.cooling,
+            SimpleParticleType::new(Rc::clone(&falling_particle)),
+            settings.fluid_kind,
+            settings.color,
+            settings.cooling,
         );
-        particle.is_glowing = self.settings.is_glowing;
-        if let Some(multiplier) = self.settings.gravity_multiplier {
+        particle.is_glowing = settings.is_glowing;
+        if let Some(multiplier) = settings.gravity_multiplier {
             particle.gravity *= multiplier;
         }
-        if let Some(lifetime) = self.settings.lifetime_override {
+        if let Some(lifetime) = settings.lifetime_override {
             particle.lifetime = lifetime;
         }
-        Some(Rc::new(RefCell::new(particle)))
-    }
+        particle
+    })
 }
 
-pub(in crate::particles) struct DripHangParticleRegistration {
+pub(in crate::particles) fn drip_hang_water(
     falling_particle: Rc<ParticleType<SimpleParticleType>>,
-    settings: DripHangSettings,
+) -> SpriteRegistration<SimpleParticleType, DripHangParticle> {
+    drip_hang(
+        falling_particle,
+        DripHangSettings {
+            fluid_kind: FluidKind::Water,
+            color: [0.2, 0.3, 1.0],
+            cooling: false,
+            gravity_multiplier: None,
+            lifetime_override: None,
+            is_glowing: false,
+        },
+    )
 }
 
-impl DripHangParticleRegistration {
-    pub(in crate::particles) fn water(
-        falling_particle: Rc<ParticleType<SimpleParticleType>>,
-    ) -> Self {
-        Self {
-            falling_particle,
-            settings: DripHangSettings {
-                fluid_kind: FluidKind::Water,
-                color: [0.2, 0.3, 1.0],
-                cooling: false,
-                gravity_multiplier: None,
-                lifetime_override: None,
-                is_glowing: false,
-            },
-        }
-    }
-
-    pub(in crate::particles) fn lava(
-        falling_particle: Rc<ParticleType<SimpleParticleType>>,
-    ) -> Self {
-        Self {
-            falling_particle,
-            settings: DripHangSettings {
-                fluid_kind: FluidKind::Lava,
-                color: [1.0, 1.0, 1.0],
-                cooling: true,
-                gravity_multiplier: None,
-                lifetime_override: None,
-                is_glowing: false,
-            },
-        }
-    }
-
-    pub(in crate::particles) fn obsidian_tear(
-        falling_particle: Rc<ParticleType<SimpleParticleType>>,
-    ) -> Self {
-        Self {
-            falling_particle,
-            settings: DripHangSettings {
-                fluid_kind: FluidKind::Empty,
-                color: [0.51171875, 0.03125, 0.890625],
-                cooling: false,
-                gravity_multiplier: Some(0.01_f32),
-                lifetime_override: Some(100),
-                is_glowing: true,
-            },
-        }
-    }
-
-    pub(in crate::particles) fn honey(
-        falling_particle: Rc<ParticleType<SimpleParticleType>>,
-    ) -> Self {
-        Self {
-            falling_particle,
-            settings: DripHangSettings {
-                fluid_kind: FluidKind::Empty,
-                color: [0.622, 0.508, 0.082],
-                cooling: false,
-                gravity_multiplier: Some(0.01_f32),
-                lifetime_override: Some(100),
-                is_glowing: false,
-            },
-        }
-    }
+pub(in crate::particles) fn drip_hang_lava(
+    falling_particle: Rc<ParticleType<SimpleParticleType>>,
+) -> SpriteRegistration<SimpleParticleType, DripHangParticle> {
+    drip_hang(
+        falling_particle,
+        DripHangSettings {
+            fluid_kind: FluidKind::Lava,
+            color: [1.0, 1.0, 1.0],
+            cooling: true,
+            gravity_multiplier: None,
+            lifetime_override: None,
+            is_glowing: false,
+        },
+    )
 }
 
-impl SpriteParticleRegistration<SimpleParticleType> for DripHangParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(DripHangProvider {
-            sprites: sprite_set,
-            falling_particle: Rc::clone(&self.falling_particle),
-            settings: self.settings,
-        })
-    }
+pub(in crate::particles) fn drip_hang_obsidian_tear(
+    falling_particle: Rc<ParticleType<SimpleParticleType>>,
+) -> SpriteRegistration<SimpleParticleType, DripHangParticle> {
+    drip_hang(
+        falling_particle,
+        DripHangSettings {
+            fluid_kind: FluidKind::Empty,
+            color: [0.51171875, 0.03125, 0.890625],
+            cooling: false,
+            gravity_multiplier: Some(0.01_f32),
+            lifetime_override: Some(100),
+            is_glowing: true,
+        },
+    )
+}
+
+pub(in crate::particles) fn drip_hang_honey(
+    falling_particle: Rc<ParticleType<SimpleParticleType>>,
+) -> SpriteRegistration<SimpleParticleType, DripHangParticle> {
+    drip_hang(
+        falling_particle,
+        DripHangSettings {
+            fluid_kind: FluidKind::Empty,
+            color: [0.622, 0.508, 0.082],
+            cooling: false,
+            gravity_multiplier: Some(0.01_f32),
+            lifetime_override: Some(100),
+            is_glowing: false,
+        },
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -685,128 +653,124 @@ struct DripFallSettings {
     lifetime_recipe: LifetimeRecipe,
 }
 
-pub struct DripFallProvider {
-    sprites: Rc<dyn SpriteSet>,
-    land_particle: Option<Rc<ParticleType<SimpleParticleType>>>,
+fn create_falling_particle(
+    sprites: &Rc<dyn SpriteSet>,
+    position: DVec3,
+    random: &RandomSource,
+    land_particle: Option<SimpleParticleType>,
     settings: DripFallSettings,
+) -> FallingParticle {
+    let sprite = sprites.get_random(random);
+    let mut particle = FallingParticle::new(
+        position,
+        sprite,
+        land_particle,
+        settings.fluid_kind,
+        settings.color,
+        settings.lifetime_recipe,
+    );
+    particle.is_glowing = settings.is_glowing;
+    if let Some(gravity) = settings.gravity_override {
+        particle.gravity = gravity;
+    }
+    particle
 }
 
-impl ParticleProvider<SimpleParticleType> for DripFallProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = FallingParticle::new(
+fn drip_fall(
+    land_particle: Rc<ParticleType<SimpleParticleType>>,
+    settings: DripFallSettings,
+) -> SpriteRegistration<SimpleParticleType, FallingParticle> {
+    SpriteRegistration::capturing(move |sprites, _, _, position, _, random| {
+        create_falling_particle(
+            sprites,
             position,
-            sprite,
-            self.land_particle
-                .as_ref()
-                .map(|particle| SimpleParticleType::new(Rc::clone(particle))),
-            self.settings.fluid_kind,
-            self.settings.color,
-            self.settings.lifetime_recipe,
-        );
-        particle.is_glowing = self.settings.is_glowing;
-        if let Some(gravity) = self.settings.gravity_override {
-            particle.gravity = gravity;
-        }
-        Some(Rc::new(RefCell::new(particle)))
-    }
+            random,
+            Some(SimpleParticleType::new(Rc::clone(&land_particle))),
+            settings,
+        )
+    })
 }
 
-pub(in crate::particles) struct DripFallParticleRegistration {
-    land_particle: Option<Rc<ParticleType<SimpleParticleType>>>,
-    settings: DripFallSettings,
+pub(in crate::particles) fn drip_fall_water(
+    land_particle: Rc<ParticleType<SimpleParticleType>>,
+) -> SpriteRegistration<SimpleParticleType, FallingParticle> {
+    drip_fall(
+        land_particle,
+        DripFallSettings {
+            fluid_kind: FluidKind::Water,
+            color: [0.2, 0.3, 1.0],
+            gravity_override: None,
+            is_glowing: false,
+            lifetime_recipe: LifetimeRecipe::FallAndLand,
+        },
+    )
 }
 
-impl DripFallParticleRegistration {
-    pub(in crate::particles) fn water(land_particle: Rc<ParticleType<SimpleParticleType>>) -> Self {
-        Self {
-            land_particle: Some(land_particle),
-            settings: DripFallSettings {
-                fluid_kind: FluidKind::Water,
-                color: [0.2, 0.3, 1.0],
-                gravity_override: None,
-                is_glowing: false,
-                lifetime_recipe: LifetimeRecipe::FallAndLand,
-            },
-        }
-    }
-
-    pub(in crate::particles) fn lava(land_particle: Rc<ParticleType<SimpleParticleType>>) -> Self {
-        Self {
-            land_particle: Some(land_particle),
-            settings: DripFallSettings {
-                fluid_kind: FluidKind::Lava,
-                color: [1.0, 0.2857143, 0.083333336],
-                gravity_override: None,
-                is_glowing: false,
-                lifetime_recipe: LifetimeRecipe::FallAndLand,
-            },
-        }
-    }
-
-    pub(in crate::particles) fn obsidian_tear(
-        land_particle: Rc<ParticleType<SimpleParticleType>>,
-    ) -> Self {
-        Self {
-            land_particle: Some(land_particle),
-            settings: DripFallSettings {
-                fluid_kind: FluidKind::Empty,
-                color: [0.51171875, 0.03125, 0.890625],
-                gravity_override: Some(0.01_f32),
-                is_glowing: true,
-                lifetime_recipe: LifetimeRecipe::FallAndLand,
-            },
-        }
-    }
-
-    // COMPAT: Vanilla HoneyFallAndLandParticle's landing sound is deferred;
-    // ordinary FallingParticle provides particle-only, not audiovisual parity.
-    pub(in crate::particles) fn honey(land_particle: Rc<ParticleType<SimpleParticleType>>) -> Self {
-        Self {
-            land_particle: Some(land_particle),
-            settings: DripFallSettings {
-                fluid_kind: FluidKind::Empty,
-                color: [0.582, 0.448, 0.082],
-                gravity_override: Some(0.01_f32),
-                is_glowing: false,
-                lifetime_recipe: LifetimeRecipe::FallAndLand,
-            },
-        }
-    }
-
-    pub(in crate::particles) fn spore_blossom() -> Self {
-        Self {
-            land_particle: None,
-            settings: DripFallSettings {
-                fluid_kind: FluidKind::Empty,
-                color: [0.32, 0.5, 0.22],
-                gravity_override: Some(0.005_f32),
-                is_glowing: false,
-                lifetime_recipe: LifetimeRecipe::SporeBlossom,
-            },
-        }
-    }
+pub(in crate::particles) fn drip_fall_lava(
+    land_particle: Rc<ParticleType<SimpleParticleType>>,
+) -> SpriteRegistration<SimpleParticleType, FallingParticle> {
+    drip_fall(
+        land_particle,
+        DripFallSettings {
+            fluid_kind: FluidKind::Lava,
+            color: [1.0, 0.2857143, 0.083333336],
+            gravity_override: None,
+            is_glowing: false,
+            lifetime_recipe: LifetimeRecipe::FallAndLand,
+        },
+    )
 }
 
-impl SpriteParticleRegistration<SimpleParticleType> for DripFallParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(DripFallProvider {
-            sprites: sprite_set,
-            land_particle: self.land_particle.as_ref().map(Rc::clone),
-            settings: self.settings,
-        })
-    }
+pub(in crate::particles) fn drip_fall_obsidian_tear(
+    land_particle: Rc<ParticleType<SimpleParticleType>>,
+) -> SpriteRegistration<SimpleParticleType, FallingParticle> {
+    drip_fall(
+        land_particle,
+        DripFallSettings {
+            fluid_kind: FluidKind::Empty,
+            color: [0.51171875, 0.03125, 0.890625],
+            gravity_override: Some(0.01_f32),
+            is_glowing: true,
+            lifetime_recipe: LifetimeRecipe::FallAndLand,
+        },
+    )
 }
+
+// COMPAT: Vanilla HoneyFallAndLandParticle's landing sound is deferred;
+// ordinary FallingParticle provides particle-only, not audiovisual parity.
+pub(in crate::particles) fn drip_fall_honey(
+    land_particle: Rc<ParticleType<SimpleParticleType>>,
+) -> SpriteRegistration<SimpleParticleType, FallingParticle> {
+    drip_fall(
+        land_particle,
+        DripFallSettings {
+            fluid_kind: FluidKind::Empty,
+            color: [0.582, 0.448, 0.082],
+            gravity_override: Some(0.01_f32),
+            is_glowing: false,
+            lifetime_recipe: LifetimeRecipe::FallAndLand,
+        },
+    )
+}
+
+pub(in crate::particles) const DRIP_FALL_SPORE_BLOSSOM: SpriteRegistration<
+    SimpleParticleType,
+    FallingParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    create_falling_particle(
+        sprites,
+        position,
+        random,
+        None,
+        DripFallSettings {
+            fluid_kind: FluidKind::Empty,
+            color: [0.32, 0.5, 0.22],
+            gravity_override: Some(0.005_f32),
+            is_glowing: false,
+            lifetime_recipe: LifetimeRecipe::SporeBlossom,
+        },
+    )
+});
 
 #[derive(Clone, Copy)]
 struct DripLandSettings {
@@ -816,80 +780,71 @@ struct DripLandSettings {
     engine_lifetime_numerator: Option<f64>,
 }
 
-pub struct DripLandProvider {
-    sprites: Rc<dyn SpriteSet>,
+fn create_drip_land(
+    sprites: &Rc<dyn SpriteSet>,
+    position: DVec3,
+    random: &RandomSource,
     settings: DripLandSettings,
+) -> DripLandParticle {
+    let sprite = sprites.get_random(random);
+    let mut particle = DripLandParticle::new(position, sprite);
+    particle.fluid_kind = settings.fluid_kind;
+    particle.is_glowing = settings.is_glowing;
+    if let Some(numerator) = settings.engine_lifetime_numerator {
+        particle.lifetime =
+            (numerator / (f64::from(random.next_float()) * 0.8_f64 + 0.2_f64)) as u32;
+    }
+    particle.color = settings.color;
+    particle
 }
 
-impl ParticleProvider<SimpleParticleType> for DripLandProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = DripLandParticle::new(position, sprite);
-        particle.fluid_kind = self.settings.fluid_kind;
-        particle.is_glowing = self.settings.is_glowing;
-        if let Some(numerator) = self.settings.engine_lifetime_numerator {
-            particle.lifetime =
-                (numerator / (f64::from(random.next_float()) * 0.8_f64 + 0.2_f64)) as u32;
-        }
-        particle.color = self.settings.color;
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
+pub(in crate::particles) const DRIP_LAND_LAVA: SpriteRegistration<
+    SimpleParticleType,
+    DripLandParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    create_drip_land(
+        sprites,
+        position,
+        random,
+        DripLandSettings {
+            fluid_kind: FluidKind::Lava,
+            color: [1.0, 0.2857143, 0.083333336],
+            is_glowing: false,
+            engine_lifetime_numerator: None,
+        },
+    )
+});
 
-pub(in crate::particles) struct DripLandParticleRegistration {
-    settings: DripLandSettings,
-}
+pub(in crate::particles) const DRIP_LAND_OBSIDIAN_TEAR: SpriteRegistration<
+    SimpleParticleType,
+    DripLandParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    create_drip_land(
+        sprites,
+        position,
+        random,
+        DripLandSettings {
+            fluid_kind: FluidKind::Empty,
+            color: [0.51171875, 0.03125, 0.890625],
+            is_glowing: true,
+            engine_lifetime_numerator: Some(28.0_f64),
+        },
+    )
+});
 
-impl DripLandParticleRegistration {
-    pub(in crate::particles) fn lava() -> Self {
-        Self {
-            settings: DripLandSettings {
-                fluid_kind: FluidKind::Lava,
-                color: [1.0, 0.2857143, 0.083333336],
-                is_glowing: false,
-                engine_lifetime_numerator: None,
-            },
-        }
-    }
-
-    pub(in crate::particles) fn obsidian_tear() -> Self {
-        Self {
-            settings: DripLandSettings {
-                fluid_kind: FluidKind::Empty,
-                color: [0.51171875, 0.03125, 0.890625],
-                is_glowing: true,
-                engine_lifetime_numerator: Some(28.0_f64),
-            },
-        }
-    }
-
-    pub(in crate::particles) fn honey() -> Self {
-        Self {
-            settings: DripLandSettings {
-                fluid_kind: FluidKind::Empty,
-                color: [0.522, 0.408, 0.082],
-                is_glowing: false,
-                engine_lifetime_numerator: Some(128.0_f64),
-            },
-        }
-    }
-}
-
-impl SpriteParticleRegistration<SimpleParticleType> for DripLandParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(DripLandProvider {
-            sprites: sprite_set,
-            settings: self.settings,
-        })
-    }
-}
+pub(in crate::particles) const DRIP_LAND_HONEY: SpriteRegistration<
+    SimpleParticleType,
+    DripLandParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    create_drip_land(
+        sprites,
+        position,
+        random,
+        DripLandSettings {
+            fluid_kind: FluidKind::Empty,
+            color: [0.522, 0.408, 0.082],
+            is_glowing: false,
+            engine_lifetime_numerator: Some(128.0_f64),
+        },
+    )
+});

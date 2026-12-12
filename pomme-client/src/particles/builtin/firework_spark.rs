@@ -1,27 +1,22 @@
-//! Source nested FireworkParticles.SparkParticle, as reached by SparkProvider.
+//! Source nested FireworkParticles.SparkParticle, as reached by SPARK.
 //! That provider never enables trail, twinkle or either hidden/parent fade
 //! flag. Starter-configured fireworks, child sparks and their engine dependency
 //! are not this route.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -188,32 +183,9 @@ impl SingleQuadParticle for SparkParticle {
     }
 }
 
-pub struct SparkProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-impl ParticleProvider<SimpleParticleType> for SparkProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle = SparkParticle::new(position, auxiliary, Rc::clone(&self.sprites));
+pub(in crate::particles) const SPARK: SpriteRegistration<SimpleParticleType, SparkParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+        let mut particle = SparkParticle::new(position, auxiliary, Rc::clone(sprites));
         particle.set_alpha(0.99_f32);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SparkParticleRegistration;
-impl SpriteParticleRegistration<SimpleParticleType> for SparkParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SparkProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+        particle
+    });

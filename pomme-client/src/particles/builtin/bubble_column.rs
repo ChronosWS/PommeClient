@@ -1,16 +1,12 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, resized_bounds, set_particle_size,
+    Particle, bounds_at, move_without_collision, resized_bounds, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
@@ -18,7 +14,6 @@ use super::super::single_quad_particle::{
 use super::super::types::SimpleParticleType;
 use crate::position::BlockPos;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::block::FluidKind;
 use crate::world::level::LevelContext;
 
@@ -335,68 +330,16 @@ fn mth_sample(scaled_index: f64) -> f32 {
     (index as f64 / 10430.378350470453_f64).sin() as f32
 }
 
-pub struct BubbleColumnUpProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const BUBBLE_COLUMN_UP: SpriteRegistration<
+    SimpleParticleType,
+    BubbleColumnUpParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    BubbleColumnUpParticle::new(position, auxiliary, sprites.get_random(random))
+});
 
-impl ParticleProvider<SimpleParticleType> for BubbleColumnUpProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(BubbleColumnUpParticle::new(
-            position, auxiliary, sprite,
-        ))))
-    }
-}
-
-pub struct WaterCurrentDownProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for WaterCurrentDownProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        _auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(WaterCurrentDownParticle::new(
-            position, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct BubbleColumnUpParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for BubbleColumnUpParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(BubbleColumnUpProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub(in crate::particles) struct WaterCurrentDownParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for WaterCurrentDownParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(WaterCurrentDownProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const WATER_CURRENT_DOWN: SpriteRegistration<
+    SimpleParticleType,
+    WaterCurrentDownParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, _, random| {
+    WaterCurrentDownParticle::new(position, sprites.get_random(random))
+});

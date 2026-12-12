@@ -1,25 +1,20 @@
 //! Concrete Vanilla HugeExplosion particle and sprite provider.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, randomized_motion, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, randomized_motion, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::block_lighter::LightLevels;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -180,74 +175,23 @@ impl SingleQuadParticle for HugeExplosionParticle {
     }
 }
 
-pub struct HugeExplosionProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const HUGE_EXPLOSION: SpriteRegistration<
+    SimpleParticleType,
+    HugeExplosionParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    HugeExplosionParticle::new(position, auxiliary.x, Rc::clone(sprites))
+});
 
-impl ParticleProvider<SimpleParticleType> for HugeExplosionProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(HugeExplosionParticle::new(
-            position,
-            auxiliary.x,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
-
-pub(in crate::particles) struct HugeExplosionParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for HugeExplosionParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(HugeExplosionProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct SonicBoomProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for SonicBoomProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        // COMPAT: Source's constructor-only SonicBoom subclass reuses Huge's
-        // simulation through its canonical provider, like the WhiteSmoke/Town
-        // constructor variants.
-        let mut particle =
-            HugeExplosionParticle::new(position, auxiliary.x, Rc::clone(&self.sprites));
-        particle.lifetime = 16;
-        particle.quad_size = 1.5_f32;
-        particle.sprite = particle.sprites.get(particle.age, particle.lifetime);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct SonicBoomParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for SonicBoomParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SonicBoomProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const SONIC_BOOM: SpriteRegistration<
+    SimpleParticleType,
+    HugeExplosionParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, _| {
+    // COMPAT: Source's constructor-only SonicBoom subclass reuses Huge's
+    // simulation through its canonical provider, like the WhiteSmoke/Town
+    // constructor variants.
+    let mut particle = HugeExplosionParticle::new(position, auxiliary.x, Rc::clone(sprites));
+    particle.lifetime = 16;
+    particle.quad_size = 1.5_f32;
+    particle.sprite = particle.sprites.get(particle.age, particle.lifetime);
+    particle
+});

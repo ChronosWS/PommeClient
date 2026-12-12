@@ -1,22 +1,17 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
 use super::super::dust_particle_options::DustParticleOptions;
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, randomized_motion, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, randomized_motion, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -196,41 +191,7 @@ impl SingleQuadParticle for DustParticle {
     }
 }
 
-pub(crate) struct DustProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl DustProvider {
-    fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<DustParticleOptions> for DustProvider {
-    fn create_particle(
-        &self,
-        options: &DustParticleOptions,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        _random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        Some(Rc::new(RefCell::new(DustParticle::new(
-            options,
-            position,
-            auxiliary,
-            Rc::clone(&self.sprites),
-        ))))
-    }
-}
-
-pub(in crate::particles) struct DustParticleRegistration;
-
-impl SpriteParticleRegistration<DustParticleOptions> for DustParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<DustParticleOptions>> {
-        Rc::new(DustProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const DUST: SpriteRegistration<DustParticleOptions, DustParticle> =
+    SpriteRegistration::new(|sprites, options, _, position, auxiliary, _| {
+        DustParticle::new(options, position, auxiliary, Rc::clone(sprites))
+    });

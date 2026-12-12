@@ -1,22 +1,19 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors]
@@ -187,20 +184,9 @@ impl SingleQuadParticle for GlowParticle {
     }
 }
 
-pub struct WaxOnProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for WaxOnProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle = GlowParticle::new(position, DVec3::ZERO, Rc::clone(&self.sprites));
+pub(in crate::particles) const WAX_ON: SpriteRegistration<SimpleParticleType, GlowParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        let mut particle = GlowParticle::new(position, DVec3::ZERO, Rc::clone(sprites));
         particle.set_color([0.91, 0.55, 0.08]);
         particle.set_velocity(DVec3::new(
             auxiliary.x * 0.01 / 2.0,
@@ -208,24 +194,12 @@ impl ParticleProvider<SimpleParticleType> for WaxOnProvider {
             auxiliary.z * 0.01 / 2.0,
         ));
         particle.set_lifetime(random.next_int(30) as u32 + 10);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
+        particle
+    });
 
-pub struct WaxOffProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for WaxOffProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle = GlowParticle::new(position, DVec3::ZERO, Rc::clone(&self.sprites));
+pub(in crate::particles) const WAX_OFF: SpriteRegistration<SimpleParticleType, GlowParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        let mut particle = GlowParticle::new(position, DVec3::ZERO, Rc::clone(sprites));
         particle.set_color([1.0, 0.9, 1.0]);
         particle.set_velocity(DVec3::new(
             auxiliary.x * 0.01 / 2.0,
@@ -233,24 +207,12 @@ impl ParticleProvider<SimpleParticleType> for WaxOffProvider {
             auxiliary.z * 0.01 / 2.0,
         ));
         particle.set_lifetime(random.next_int(30) as u32 + 10);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
+        particle
+    });
 
-pub struct ScrapeProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for ScrapeProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle = GlowParticle::new(position, DVec3::ZERO, Rc::clone(&self.sprites));
+pub(in crate::particles) const SCRAPE: SpriteRegistration<SimpleParticleType, GlowParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+        let mut particle = GlowParticle::new(position, DVec3::ZERO, Rc::clone(sprites));
         particle.set_color(if random.next_boolean() {
             [0.29, 0.58, 0.51]
         } else {
@@ -258,107 +220,30 @@ impl ParticleProvider<SimpleParticleType> for ScrapeProvider {
         });
         particle.set_velocity(auxiliary * 0.01);
         particle.set_lifetime(random.next_int(30) as u32 + 10);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
+        particle
+    });
 
-pub(in crate::particles) struct WaxOnParticleRegistration;
+pub(in crate::particles) const ELECTRIC_SPARK: SpriteRegistration<
+    SimpleParticleType,
+    GlowParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    let mut particle = GlowParticle::new(position, DVec3::ZERO, Rc::clone(sprites));
+    particle.set_color([1.0, 0.9, 1.0]);
+    particle.set_velocity(DVec3::new(
+        auxiliary.x * 0.25,
+        auxiliary.y * 0.25,
+        auxiliary.z * 0.25,
+    ));
+    particle.set_lifetime(random.next_int(2) as u32 + 2);
+    particle
+});
 
-impl SpriteParticleRegistration<SimpleParticleType> for WaxOnParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(WaxOnProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub(in crate::particles) struct WaxOffParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for WaxOffParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(WaxOffProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub(in crate::particles) struct ScrapeParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for ScrapeParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(ScrapeProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct ElectricSparkProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for ElectricSparkProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let mut particle = GlowParticle::new(position, DVec3::ZERO, Rc::clone(&self.sprites));
-        particle.set_color([1.0, 0.9, 1.0]);
-        particle.set_velocity(DVec3::new(
-            auxiliary.x * 0.25,
-            auxiliary.y * 0.25,
-            auxiliary.z * 0.25,
-        ));
-        particle.set_lifetime(random.next_int(2) as u32 + 2);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct ElectricSparkParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for ElectricSparkParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(ElectricSparkProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct GlowSquidProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for GlowSquidProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
+pub(in crate::particles) const GLOW: SpriteRegistration<SimpleParticleType, GlowParticle> =
+    SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
         let x = 0.5 - random.next_double();
         let z = 0.5 - random.next_double();
-        let mut particle = GlowParticle::new(
-            position,
-            DVec3::new(x, auxiliary.y, z),
-            Rc::clone(&self.sprites),
-        );
+        let mut particle =
+            GlowParticle::new(position, DVec3::new(x, auxiliary.y, z), Rc::clone(sprites));
         particle.set_color(if random.next_boolean() {
             [0.6, 1.0, 0.8]
         } else {
@@ -370,19 +255,5 @@ impl ParticleProvider<SimpleParticleType> for GlowSquidProvider {
             particle.velocity.z *= f64::from(0.1_f32);
         }
         particle.set_lifetime((8.0 / (random.next_double() * 0.8 + 0.2)) as u32);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct GlowParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for GlowParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(GlowSquidProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+        particle
+    });

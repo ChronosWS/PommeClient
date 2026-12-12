@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::builtin::{FlameParticleRegistration, SmokeParticleRegistration};
+use super::builtin::{FLAME, SMOKE};
 use super::particle::ParticleRef;
 use super::particle_provider::ParticleProvider;
 use super::registry::{MappedParticleRegistry, ParticleRegistry, ParticleTypeRegistrationError};
@@ -113,7 +113,7 @@ pub fn contract_exemplar_smoke<R: ParticleResources>(
     replacement_world: &mut LevelContext<'_>,
     initialize_resources: impl FnOnce(&R) -> io::Result<()>,
 ) -> io::Result<(Option<ParticleRef>, ParticlesRenderState)> {
-    resources.register_sprite_provider(Rc::clone(&particle_type), &SmokeParticleRegistration);
+    resources.register_sprite_provider(Rc::clone(&particle_type), &SMOKE);
     let options = SimpleParticleType::new(particle_type);
     let resources = Rc::new(resources);
     initialize_resources(resources.as_ref())?;
@@ -190,7 +190,7 @@ pub fn contract_exemplar_flame<R: ParticleResources>(
     Option<ParticleLight>,
     ParticlesRenderState,
 )> {
-    resources.register_sprite_provider(Rc::clone(&particle_type), &FlameParticleRegistration);
+    resources.register_sprite_provider(Rc::clone(&particle_type), &FLAME);
     let options = SimpleParticleType::new(particle_type);
     let resources = Rc::new(resources);
     initialize_resources(resources.as_ref())?;

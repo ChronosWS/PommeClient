@@ -1,25 +1,20 @@
-//! Concrete Vanilla SimpleVerticalParticle behavior and both growth providers.
-
-use std::cell::RefCell;
-use std::rc::Rc;
+//! Concrete Vanilla SimpleVerticalParticle behavior and growth registrations.
 
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, set_particle_size,
+    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -167,68 +162,16 @@ impl SingleQuadParticle for SimpleVerticalParticle {
     }
 }
 
-pub struct PauseMobGrowthProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const PAUSE_MOB_GROWTH: SpriteRegistration<
+    SimpleParticleType,
+    SimpleVerticalParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    SimpleVerticalParticle::new(position, auxiliary, sprites.get_random(random), false)
+});
 
-impl ParticleProvider<SimpleParticleType> for PauseMobGrowthProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(SimpleVerticalParticle::new(
-            position, auxiliary, sprite, false,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct PauseMobGrowthParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for PauseMobGrowthParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(PauseMobGrowthProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct ResetMobGrowthProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for ResetMobGrowthProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(SimpleVerticalParticle::new(
-            position, auxiliary, sprite, true,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct ResetMobGrowthParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for ResetMobGrowthParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(ResetMobGrowthProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const RESET_MOB_GROWTH: SpriteRegistration<
+    SimpleParticleType,
+    SimpleVerticalParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    SimpleVerticalParticle::new(position, auxiliary, sprites.get_random(random), true)
+});

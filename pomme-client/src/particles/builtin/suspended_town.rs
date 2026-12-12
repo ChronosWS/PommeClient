@@ -1,24 +1,19 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, randomized_motion, resized_bounds,
+    Particle, bounds_at, move_without_collision, randomized_motion, resized_bounds,
     set_particle_size,
 };
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -136,169 +131,52 @@ impl SingleQuadParticle for SuspendedTownParticle {
     }
 }
 
-pub struct SuspendedTownProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
+pub(in crate::particles) const SUSPENDED_TOWN: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedTownParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    SuspendedTownParticle::new(position, auxiliary, sprites.get_random(random))
+});
 
-impl ParticleProvider<SimpleParticleType> for SuspendedTownProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let particle = SuspendedTownParticle::new(position, auxiliary, sprite);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
+pub(in crate::particles) const HAPPY_VILLAGER: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedTownParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    let sprite = sprites.get_random(random);
+    let mut particle = SuspendedTownParticle::new(position, auxiliary, sprite);
+    particle.set_color([1.0_f32; 3]);
+    particle
+});
 
-pub(in crate::particles) struct SuspendedTownParticleRegistration;
+pub(in crate::particles) const COMPOSTER_FILL: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedTownParticle,
+> = SpriteRegistration::new(|sprites, _, world, position, auxiliary, random| {
+    let sprite = sprites.get_random(random);
+    let mut particle = SuspendedTownParticle::new(position, auxiliary, sprite);
+    particle.set_color([1.0_f32; 3]);
+    particle.set_lifetime(3 + world.get_random().next_int(5) as u32);
+    particle
+});
 
-impl SpriteParticleRegistration<SimpleParticleType> for SuspendedTownParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(SuspendedTownProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const EGG_CRACK: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedTownParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    let sprite = sprites.get_random(random);
+    let mut particle = SuspendedTownParticle::new(position, auxiliary, sprite);
+    particle.set_color([1.0_f32; 3]);
+    particle
+});
 
-pub struct HappyVillagerProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for HappyVillagerProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = SuspendedTownParticle::new(position, auxiliary, sprite);
-        particle.set_color([1.0_f32; 3]);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct HappyVillagerParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for HappyVillagerParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(HappyVillagerProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct ComposterFillProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for ComposterFillProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = SuspendedTownParticle::new(position, auxiliary, sprite);
-        particle.set_color([1.0_f32; 3]);
-        particle.set_lifetime(3 + world.get_random().next_int(5) as u32);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct ComposterFillParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for ComposterFillParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(ComposterFillProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct EggCrackProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for EggCrackProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = SuspendedTownParticle::new(position, auxiliary, sprite);
-        particle.set_color([1.0_f32; 3]);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct EggCrackParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for EggCrackParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(EggCrackProvider {
-            sprites: sprite_set,
-        })
-    }
-}
-
-pub struct DolphinSpeedProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ParticleProvider<SimpleParticleType> for DolphinSpeedProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        let mut particle = SuspendedTownParticle::new(position, auxiliary, sprite);
-        particle.set_color([0.3, 0.5, 1.0]);
-        particle.set_alpha(1.0_f32 - random.next_float() * 0.7_f32);
-        particle.set_lifetime(particle.get_lifetime() / 2);
-        Some(Rc::new(RefCell::new(particle)))
-    }
-}
-
-pub(in crate::particles) struct DolphinParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for DolphinParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(DolphinSpeedProvider {
-            sprites: sprite_set,
-        })
-    }
-}
+pub(in crate::particles) const DOLPHIN: SpriteRegistration<
+    SimpleParticleType,
+    SuspendedTownParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    let sprite = sprites.get_random(random);
+    let mut particle = SuspendedTownParticle::new(position, auxiliary, sprite);
+    particle.set_color([0.3, 0.5, 1.0]);
+    particle.set_alpha(1.0_f32 - random.next_float() * 0.7_f32);
+    particle.set_lifetime(particle.get_lifetime() / 2);
+    particle
+});

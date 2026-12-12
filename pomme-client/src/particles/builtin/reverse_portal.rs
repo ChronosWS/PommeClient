@@ -1,23 +1,16 @@
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, ParticleRef, bounds_at, move_without_collision, set_particle_size,
-};
-use super::super::particle_provider::ParticleProvider;
+use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle_provider::SpriteRegistration;
 use super::super::render::{
     ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
 };
-use super::super::resources::particle_resources::SpriteParticleRegistration;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
     SingleQuadParticle, extract_camera_quad, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
-use crate::util::random_source::RandomSource;
 use crate::world::level::LevelContext;
 
 #[pomme_particle_macros::particle_accessors(exclude(
@@ -152,39 +145,10 @@ impl SingleQuadParticle for ReversePortalParticle {
     }
 }
 
-pub struct ReversePortalProvider {
-    sprites: Rc<dyn SpriteSet>,
-}
-
-impl ReversePortalProvider {
-    pub fn new(sprites: Rc<dyn SpriteSet>) -> Self {
-        Self { sprites }
-    }
-}
-
-impl ParticleProvider<SimpleParticleType> for ReversePortalProvider {
-    fn create_particle(
-        &self,
-        _options: &SimpleParticleType,
-        _world: &mut LevelContext<'_>,
-        position: DVec3,
-        auxiliary: DVec3,
-        random: &RandomSource,
-    ) -> Option<ParticleRef> {
-        let sprite = self.sprites.get_random(random);
-        Some(Rc::new(RefCell::new(ReversePortalParticle::new(
-            position, auxiliary, sprite,
-        ))))
-    }
-}
-
-pub(in crate::particles) struct ReversePortalParticleRegistration;
-
-impl SpriteParticleRegistration<SimpleParticleType> for ReversePortalParticleRegistration {
-    fn create(
-        &self,
-        sprite_set: Rc<dyn SpriteSet>,
-    ) -> Rc<dyn ParticleProvider<SimpleParticleType>> {
-        Rc::new(ReversePortalProvider::new(sprite_set))
-    }
-}
+pub(in crate::particles) const REVERSE_PORTAL: SpriteRegistration<
+    SimpleParticleType,
+    ReversePortalParticle,
+> = SpriteRegistration::new(|sprites, _, _, position, auxiliary, random| {
+    let sprite = sprites.get_random(random);
+    ReversePortalParticle::new(position, auxiliary, sprite)
+});
