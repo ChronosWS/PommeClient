@@ -28,6 +28,8 @@ impl AttackSweepParticle {
         // this stationary tick replaces base physics. Not Java seeded parity.
         let mut random = fastrand::Rng::new();
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
+        // Vanilla stores this velocity but the tick never reads it, so only the
+        // random draws are kept.
         let _ = randomized_motion(&mut random, DVec3::ZERO);
         let _base_quad_size = randomized_quad_size(&mut random);
         let color = [random.f32() * 0.6_f32 + 0.4_f32; 3];

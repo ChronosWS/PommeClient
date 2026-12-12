@@ -27,6 +27,8 @@ impl GustSeedParticle {
         tick_delay: usize,
         gust: Rc<ParticleType<SimpleParticleType>>,
     ) -> Self {
+        // Vanilla also burns a few unused random draws here; the stream is
+        // unseeded, so skipping them changes nothing.
         let random = fastrand::Rng::new();
         let mut state = ParticleState::new(position);
         state.lifetime = lifetime as u32;

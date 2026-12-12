@@ -79,6 +79,8 @@ impl Particle for FallingLeavesParticle {
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
         self.state.previous_position = self.state.position;
+        // Vanilla lets lifetime reach -1 once removed; we stop at 0 since
+        // nothing reads it after that.
         let lifetime = self.state.lifetime;
         self.state.lifetime = lifetime.saturating_sub(1);
         if lifetime == 0 {

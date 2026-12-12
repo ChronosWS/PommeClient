@@ -39,6 +39,8 @@ pub struct ParticleState {
     pub gravity: f32,
     pub friction: f32,
     pub speed_up_when_y_motion_is_blocked: bool,
+    // Vanilla uses int for age and lifetime; neither goes negative or near
+    // i32::MAX here, so u32 behaves the same.
     pub age: u32,
     pub lifetime: u32,
 }

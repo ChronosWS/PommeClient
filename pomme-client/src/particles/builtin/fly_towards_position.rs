@@ -159,6 +159,8 @@ pub(in crate::particles) const ENCHANT: SpriteRegistration<
     )
 });
 
+// Vanilla has a separate NautilusProvider, but its body is identical to the
+// enchant one.
 pub(in crate::particles) const NAUTILUS: SpriteRegistration<
     SimpleParticleType,
     FlyTowardsPositionParticle,

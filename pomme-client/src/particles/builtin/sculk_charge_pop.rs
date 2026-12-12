@@ -31,6 +31,8 @@ impl SculkChargePopParticle {
         // overwrite.
         state.velocity = randomized_motion(&mut random, auxiliary);
         let quad = QuadState::new(sprite, randomized_quad_size(&mut random));
+        // Vanilla also calls scale(1.0) here, which multiplies by one and
+        // changes nothing, so we skip it.
         state.friction = 0.96_f32;
         let mut particle = Self {
             state,

@@ -158,6 +158,8 @@ impl DripParticle {
                 land_particle,
                 dripstone_sound,
             } if self.state.on_ground => {
+                // Sets the flag directly to avoid a double borrow; remove() is
+                // never overridden, so it is the same thing.
                 self.state.removed = true;
                 if let Some(land_particle) = land_particle {
                     context.add_particle(land_particle, self.state.position, DVec3::ZERO);

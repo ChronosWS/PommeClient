@@ -58,6 +58,8 @@ impl TrialSpawnerDetectionParticle {
 // geometry in the existing unit-quaternion quad field as q*sqrt(1/N), not a
 // yaw reconstructed from Euler angles. Java/glam f32 rounding is not
 // bit-identical.
+// Vanilla also applies the particle roll here, but nothing ever sets roll on
+// this particle, so that branch is gone.
 fn detection_quad_rotation(view: &ParticleView<'_>) -> Option<Quat> {
     let (y, w) = (view.rotation.y, view.rotation.w);
     let norm_squared = y * y + w * w;
