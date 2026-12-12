@@ -13,6 +13,10 @@ use super::super::single_quad_particle::{
 use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::world::level::LevelContext;
 
+#[allow(
+    clippy::approx_constant,
+    reason = "vanilla uses the literal 1.0472F, not pi/3"
+)]
 const MAGICAL_X_ROT: f32 = 1.0472;
 const QUAD_SIZE: f32 = 0.85;
 const LIFETIME: u32 = 30;
