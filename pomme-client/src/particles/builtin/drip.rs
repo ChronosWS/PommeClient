@@ -2,14 +2,12 @@ use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{Particle, bounds_at, resized_bounds, set_particle_size};
+use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
+use super::super::render::{ParticleLayer, ParticleLight};
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::{ParticleType, SimpleParticleType};
 use crate::position::BlockPos;
@@ -18,9 +16,9 @@ use crate::util::random_source::RandomSource;
 use crate::world::block::FluidKind;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(friction, speed_up_when_y_motion_is_blocked))]
-#[pomme_particle_macros::quad_accessors]
 pub struct DripHangParticle {
+    state: ParticleState,
+    quad: QuadState,
     falling_particle: SimpleParticleType,
     fluid_kind: FluidKind,
     cooling: bool,
@@ -39,126 +37,62 @@ impl DripHangParticle {
         let mut random = fastrand::Rng::new();
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
         let quad_size = randomized_quad_size(&mut random);
+        let mut state = ParticleState::new(position);
+        state.set_size(0.01, 0.01);
+        state.lifetime = 40;
+        state.gravity = 0.06_f32 * 0.02_f32;
+        let mut quad = QuadState::new(sprite, quad_size);
+        quad.color = color;
         Self {
-            position,
-            previous_position: position,
-            velocity: DVec3::ZERO,
-            bounds: resized_bounds(bounds_at(position, 0.2_f32, 0.2_f32), 0.01_f32, 0.01_f32),
-            width: 0.01,
-            height: 0.01,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            age: 0,
-            lifetime: 40,
-            quad_size,
-            color,
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
+            state,
+            quad,
             falling_particle,
             fluid_kind,
             cooling,
-            gravity: 0.06_f32 * 0.02_f32,
             is_glowing: false,
         }
     }
 }
 
 impl Particle for DripHangParticle {
-    crate::particles::accessors::forward_particle_accessors!(DripHangParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        if self.removed {
+        if self.state.removed {
             return;
         }
-        self.previous_position = self.position;
+        self.state.previous_position = self.state.position;
         if self.cooling {
-            let elapsed = 40_i64 - i64::from(self.lifetime);
-            self.color = [
+            let elapsed = 40_i64 - i64::from(self.state.lifetime);
+            self.quad.color = [
                 1.0,
                 16.0_f32 / (elapsed + 16) as f32,
                 4.0_f32 / (elapsed + 8) as f32,
             ];
         }
-        if self.lifetime == 0 {
+        if self.state.lifetime == 0 {
             self.remove();
-            context.add_particle(&self.falling_particle, self.position, self.velocity);
-            return;
-        }
-        self.lifetime -= 1;
-        self.velocity.y -= f64::from(self.gravity);
-        self.move_by(context, self.velocity);
-        self.velocity *= 0.02_f64;
-        self.velocity *= f64::from(0.98_f32);
-        if self.fluid_kind != FluidKind::Empty
-            && touches_source_fluid(context, self.position, self.fluid_kind)
-        {
-            self.remove();
-        }
-    }
-
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            self.bounds = self.bounds.offset(allowed);
-            self.position = DVec3::new(
-                (self.bounds.min.x + self.bounds.max.x) / 2.0,
-                self.bounds.min.y,
-                (self.bounds.min.z + self.bounds.max.z) / 2.0,
+            context.add_particle(
+                &self.falling_particle,
+                self.state.position,
+                self.state.velocity,
             );
+            return;
         }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
+        self.state.lifetime -= 1;
+        self.state.velocity.y -= f64::from(self.state.gravity);
+        self.move_by(context, self.state.velocity);
+        self.state.velocity *= 0.02_f64;
+        self.state.velocity *= f64::from(0.98_f32);
+        if self.fluid_kind != FluidKind::Empty
+            && touches_source_fluid(context, self.state.position, self.fluid_kind)
         {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
+            self.remove();
         }
     }
 
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2_f32 * factor, 0.2_f32 * factor);
-    }
     fn get_light_coords(&self, world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
-        let mut light = world.get_light_coords(self.position);
+        let mut light = world.get_light_coords(self.state.position);
         if self.is_glowing {
             light.block = 240;
         }
@@ -167,35 +101,19 @@ impl Particle for DripHangParticle {
 }
 
 impl SingleQuadParticle for DripHangParticle {
-    crate::particles::accessors::forward_quad_accessors!(DripHangParticle);
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
-    }
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
     }
 }
 
 // COMPAT: Vanilla FallingParticle/FallAndLandParticle share this owned stage;
 // an optional landing child represents their difference without an inheritance
 // port.
-#[pomme_particle_macros::particle_accessors(exclude(friction, speed_up_when_y_motion_is_blocked))]
-#[pomme_particle_macros::quad_accessors]
 pub struct FallingParticle {
+    state: ParticleState,
+    quad: QuadState,
     land_particle: Option<SimpleParticleType>,
     fluid_kind: FluidKind,
     is_glowing: bool,
@@ -221,122 +139,54 @@ impl FallingParticle {
                 (64.0_f32 / (0.1_f32 + random.f32() * (0.9_f32 - 0.1_f32))) as u32
             }
         };
+        let mut state = ParticleState::new(position);
+        state.set_size(0.01, 0.01);
+        state.lifetime = lifetime;
+        state.gravity = 0.06_f32;
+        let mut quad = QuadState::new(sprite, quad_size);
+        quad.color = color;
         Self {
-            position,
-            previous_position: position,
-            velocity: DVec3::ZERO,
-            bounds: resized_bounds(bounds_at(position, 0.2_f32, 0.2_f32), 0.01_f32, 0.01_f32),
-            width: 0.01,
-            height: 0.01,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            age: 0,
-            lifetime,
-            quad_size,
-            color,
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
+            state,
+            quad,
             land_particle,
             fluid_kind,
-            gravity: 0.06_f32,
             is_glowing: false,
         }
     }
 }
 
 impl Particle for FallingParticle {
-    crate::particles::accessors::forward_particle_accessors!(FallingParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        if self.removed {
+        if self.state.removed {
             return;
         }
-        self.previous_position = self.position;
-        if self.lifetime == 0 {
+        self.state.previous_position = self.state.position;
+        if self.state.lifetime == 0 {
             self.remove();
             return;
         }
-        self.lifetime -= 1;
-        self.velocity.y -= f64::from(self.gravity);
-        self.move_by(context, self.velocity);
-        if self.on_ground {
+        self.state.lifetime -= 1;
+        self.state.velocity.y -= f64::from(self.state.gravity);
+        self.move_by(context, self.state.velocity);
+        if self.state.on_ground {
             self.remove();
             if let Some(land_particle) = &self.land_particle {
-                context.add_particle(land_particle, self.position, DVec3::ZERO);
+                context.add_particle(land_particle, self.state.position, DVec3::ZERO);
             }
             return;
         }
-        self.velocity *= f64::from(0.98_f32);
+        self.state.velocity *= f64::from(0.98_f32);
         if self.fluid_kind != FluidKind::Empty
-            && touches_source_fluid(context, self.position, self.fluid_kind)
+            && touches_source_fluid(context, self.state.position, self.fluid_kind)
         {
             self.remove();
         }
     }
 
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            self.bounds = self.bounds.offset(allowed);
-            self.position = DVec3::new(
-                (self.bounds.min.x + self.bounds.max.x) / 2.0,
-                self.bounds.min.y,
-                (self.bounds.min.z + self.bounds.max.z) / 2.0,
-            );
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
-        }
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2_f32 * factor, 0.2_f32 * factor);
-    }
     fn get_light_coords(&self, world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
-        let mut light = world.get_light_coords(self.position);
+        let mut light = world.get_light_coords(self.state.position);
         if self.is_glowing {
             light.block = 240;
         }
@@ -345,36 +195,16 @@ impl Particle for FallingParticle {
 }
 
 impl SingleQuadParticle for FallingParticle {
-    crate::particles::accessors::forward_quad_accessors!(FallingParticle);
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
     }
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
-    }
 }
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked
-))]
-#[pomme_particle_macros::quad_accessors]
 pub struct DripLandParticle {
+    state: ParticleState,
+    quad: QuadState,
     fluid_kind: FluidKind,
     is_glowing: bool,
 }
@@ -385,25 +215,14 @@ impl DripLandParticle {
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
         let quad_size = randomized_quad_size(&mut random);
         let lifetime = (16.0_f64 / (f64::from(random.f32()) * 0.8_f64 + 0.2_f64)) as u32;
+        let mut state = ParticleState::new(position);
+        state.set_size(0.01, 0.01);
+        state.lifetime = lifetime;
+        let mut quad = QuadState::new(sprite, quad_size);
+        quad.color = [1.0, 0.2857143, 0.083333336];
         Self {
-            position,
-            previous_position: position,
-            velocity: DVec3::ZERO,
-            bounds: resized_bounds(bounds_at(position, 0.2_f32, 0.2_f32), 0.01_f32, 0.01_f32),
-            width: 0.01,
-            height: 0.01,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [1.0, 0.2857143, 0.083333336],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
+            state,
+            quad,
             fluid_kind: FluidKind::Lava,
             is_glowing: false,
         }
@@ -411,87 +230,30 @@ impl DripLandParticle {
 }
 
 impl Particle for DripLandParticle {
-    crate::particles::accessors::forward_particle_accessors!(DripLandParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        if self.removed {
+        if self.state.removed {
             return;
         }
-        self.previous_position = self.position;
-        if self.lifetime == 0 {
+        self.state.previous_position = self.state.position;
+        if self.state.lifetime == 0 {
             self.remove();
             return;
         }
-        self.lifetime -= 1;
-        self.velocity.y -= f64::from(0.06_f32);
-        self.move_by(context, self.velocity);
-        self.velocity *= f64::from(0.98_f32);
+        self.state.lifetime -= 1;
+        self.state.velocity.y -= f64::from(0.06_f32);
+        self.move_by(context, self.state.velocity);
+        self.state.velocity *= f64::from(0.98_f32);
         if self.fluid_kind != FluidKind::Empty
-            && touches_source_fluid(context, self.position, self.fluid_kind)
+            && touches_source_fluid(context, self.state.position, self.fluid_kind)
         {
             self.remove();
         }
     }
 
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            self.bounds = self.bounds.offset(allowed);
-            self.position = DVec3::new(
-                (self.bounds.min.x + self.bounds.max.x) / 2.0,
-                self.bounds.min.y,
-                (self.bounds.min.z + self.bounds.max.z) / 2.0,
-            );
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
-        }
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2_f32 * factor, 0.2_f32 * factor);
-    }
     fn get_light_coords(&self, world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
-        let mut light = world.get_light_coords(self.position);
+        let mut light = world.get_light_coords(self.state.position);
         if self.is_glowing {
             light.block = 240;
         }
@@ -500,26 +262,10 @@ impl Particle for DripLandParticle {
 }
 
 impl SingleQuadParticle for DripLandParticle {
-    crate::particles::accessors::forward_quad_accessors!(DripLandParticle);
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
-    }
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
     }
 }
 
@@ -565,10 +311,10 @@ fn drip_hang(
         );
         particle.is_glowing = settings.is_glowing;
         if let Some(multiplier) = settings.gravity_multiplier {
-            particle.gravity *= multiplier;
+            particle.state.gravity *= multiplier;
         }
         if let Some(lifetime) = settings.lifetime_override {
-            particle.lifetime = lifetime;
+            particle.state.lifetime = lifetime;
         }
         particle
     })
@@ -671,7 +417,7 @@ fn create_falling_particle(
     );
     particle.is_glowing = settings.is_glowing;
     if let Some(gravity) = settings.gravity_override {
-        particle.gravity = gravity;
+        particle.state.gravity = gravity;
     }
     particle
 }
@@ -791,10 +537,10 @@ fn create_drip_land(
     particle.fluid_kind = settings.fluid_kind;
     particle.is_glowing = settings.is_glowing;
     if let Some(numerator) = settings.engine_lifetime_numerator {
-        particle.lifetime =
+        particle.state.lifetime =
             (numerator / (f64::from(random.next_float()) * 0.8_f64 + 0.2_f64)) as u32;
     }
-    particle.color = settings.color;
+    particle.quad.color = settings.color;
     particle
 }
 

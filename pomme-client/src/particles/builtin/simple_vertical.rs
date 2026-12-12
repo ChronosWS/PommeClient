@@ -2,28 +2,20 @@
 
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, bounds_at, move_without_collision, randomized_motion, set_particle_size,
-};
+use super::super::particle::{Particle, ParticleState, particle_impl, randomized_motion};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
-use super::super::resources::sprite_set::SpriteSet;
+use super::super::render::{ParticleLayer, ParticleView, QuadParticleRenderState};
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, extract_quantized_camera_quad, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked,
-))]
-#[pomme_particle_macros::quad_accessors]
-pub struct SimpleVerticalParticle {}
+pub struct SimpleVerticalParticle {
+    state: ParticleState,
+    quad: QuadState,
+}
 
 impl SimpleVerticalParticle {
     fn new(position: DVec3, auxiliary: DVec3, sprite: AtlasRegion, upwards: bool) -> Self {
@@ -35,118 +27,22 @@ impl SimpleVerticalParticle {
         let mut velocity = auxiliary;
         velocity.y += if upwards { 0.03 } else { -0.03 };
         quad_size *= random.f32() * 0.6 + 0.5;
+        let mut state = ParticleState::new(position);
+        state.velocity = velocity;
+        state.lifetime = 8;
         Self {
-            position,
-            previous_position: position,
-            velocity,
-            bounds: bounds_at(position, 0.2, 0.2),
-            width: 0.2,
-            height: 0.2,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            age: 0,
-            lifetime: 8,
-            quad_size,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
+            state,
+            quad: QuadState::new(sprite, quad_size),
         }
     }
 }
 
 impl Particle for SimpleVerticalParticle {
-    crate::particles::accessors::forward_particle_accessors!(SimpleVerticalParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
-
-    fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age += 1;
-        if age >= self.lifetime {
-            self.remove();
-        } else {
-            self.velocity.y -= 0.04 * f64::from(0.0_f32);
-            self.move_by(context, self.velocity);
-            self.velocity *= f64::from(0.98_f32);
-            if self.on_ground {
-                self.velocity.x *= f64::from(0.7_f32);
-                self.velocity.z *= f64::from(0.7_f32);
-            }
-        }
-    }
-
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            move_without_collision(&mut self.bounds, &mut self.position, allowed);
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
-        }
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
-    }
+    particle_impl!(quad);
 }
 
 impl SingleQuadParticle for SimpleVerticalParticle {
-    crate::particles::accessors::forward_quad_accessors!(SimpleVerticalParticle);
-
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
+    quad_impl!();
 
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
@@ -158,7 +54,7 @@ impl SingleQuadParticle for SimpleVerticalParticle {
         view: &ParticleView<'_>,
         output: &mut Vec<QuadParticleRenderState>,
     ) {
-        extract_quantized_camera_quad(self, self.previous_roll, world, view, output);
+        extract_quantized_camera_quad(self, self.quad.previous_roll, world, view, output);
     }
 }
 

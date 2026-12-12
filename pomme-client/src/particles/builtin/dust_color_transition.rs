@@ -3,24 +3,18 @@ use std::rc::Rc;
 use glam::{DVec3, Vec3};
 
 use super::super::dust_color_transition_options::DustColorTransitionOptions;
-use super::super::particle::{Particle, bounds_at, randomized_motion, set_particle_size};
+use super::super::particle::{Particle, ParticleState, particle_impl, randomized_motion};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
+use super::super::render::ParticleLayer;
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked,
-))]
-#[pomme_particle_macros::quad_accessors]
 pub(crate) struct DustColorTransitionParticle {
+    state: ParticleState,
+    quad: QuadState,
     sprites: Rc<dyn SpriteSet>,
     from_color: Vec3,
     to_color: Vec3,
@@ -48,26 +42,15 @@ impl DustColorTransitionParticle {
         let common = random.f32() * 0.4_f32 + 0.6_f32;
         let from_color = Self::randomize_color(&mut random, options.get_from_color(), common);
         let to_color = Self::randomize_color(&mut random, options.get_to_color(), common);
+        let mut state = ParticleState::new(position);
+        state.velocity = velocity;
+        state.lifetime = lifetime;
+        state.friction = 0.96_f32;
+        state.speed_up_when_y_motion_is_blocked = true;
         Self {
-            position,
-            previous_position: position,
-            velocity,
-            bounds: bounds_at(position, 0.2, 0.2),
-            width: 0.2,
-            height: 0.2,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
+            state,
+            quad: QuadState::new(sprite, quad_size),
             sprites,
-            sprite,
             from_color,
             to_color,
         }
@@ -83,125 +66,33 @@ impl DustColorTransitionParticle {
 }
 
 impl Particle for DustColorTransitionParticle {
-    crate::particles::accessors::forward_particle_accessors!();
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age += 1;
-        if age >= self.lifetime {
-            self.remove();
-        } else {
-            self.move_by(context, self.velocity);
-            if self.position.y == self.previous_position.y {
-                self.velocity.x *= 1.1;
-                self.velocity.z *= 1.1;
-            }
-            self.velocity *= f64::from(0.96_f32);
-            if self.on_ground {
-                self.velocity.x *= f64::from(0.7_f32);
-                self.velocity.z *= f64::from(0.7_f32);
-            }
-        }
-        if !self.removed {
-            self.sprite = self.sprites.get(self.age, self.lifetime);
-        }
-    }
-
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            self.bounds = self.bounds.offset(allowed);
-            self.position = DVec3::new(
-                (self.bounds.min.x + self.bounds.max.x) / 2.0,
-                self.bounds.min.y,
-                (self.bounds.min.z + self.bounds.max.z) / 2.0,
-            );
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
-        }
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
+        self.super_tick(context);
+        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
     }
 }
 
 impl SingleQuadParticle for DustColorTransitionParticle {
-    crate::particles::accessors::forward_quad_accessors!();
-
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
+    quad_impl!();
 
     fn get_render_color(&self, partial_tick: f32) -> [f32; 3] {
-        let amount = (self.age as f32 + partial_tick) / (self.lifetime as f32 + 1.0_f32);
+        let amount =
+            (self.state.age as f32 + partial_tick) / (self.state.lifetime as f32 + 1.0_f32);
         // Vanilla mutates RGB during extraction; return the same frame color
         // read-only.
         (self.from_color + (self.to_color - self.from_color) * amount).to_array()
     }
 
     fn get_quad_size(&self, partial_tick: f32) -> f32 {
-        self.quad_size
-            * (((self.age as f32 + partial_tick) / self.lifetime as f32) * 32.0).clamp(0.0, 1.0)
+        self.quad.quad_size
+            * (((self.state.age as f32 + partial_tick) / self.state.lifetime as f32) * 32.0)
+                .clamp(0.0, 1.0)
     }
 
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
-    }
-
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
     }
 }
 

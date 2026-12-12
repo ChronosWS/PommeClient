@@ -1,133 +1,73 @@
 use glam::DVec3;
 
 use super::super::particle::{
-    Particle, bounds_at, move_without_collision, randomized_motion, resized_bounds,
-    set_particle_size,
+    Particle, ParticleState, move_without_collision, particle_impl, randomized_motion,
 };
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
-use super::super::resources::sprite_set::SpriteSet;
+use super::super::render::ParticleLayer;
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    on_ground,
-    stopped_by_collision,
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked,
-))]
-#[pomme_particle_macros::quad_accessors]
-pub struct SuspendedTownParticle {}
+pub struct SuspendedTownParticle {
+    state: ParticleState,
+    quad: QuadState,
+}
 
 impl SuspendedTownParticle {
     fn new(position: DVec3, auxiliary: DVec3, sprite: AtlasRegion) -> Self {
         let mut random = fastrand::Rng::new();
-        let bounds = bounds_at(position, 0.2, 0.2);
+        let mut state = ParticleState::new(position);
         // Preserve the overwritten base lifetime in the constructor's own RNG
         // stream.
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
         let mut velocity = randomized_motion(&mut random, auxiliary);
         let mut quad_size = randomized_quad_size(&mut random);
         let brightness = random.f32() * 0.1_f32 + 0.2_f32;
-        let bounds = resized_bounds(bounds, 0.02, 0.02);
+        state.set_size(0.02, 0.02);
         quad_size *= random.f32() * 0.6_f32 + 0.5_f32;
         velocity *= f64::from(0.02_f32);
-        let lifetime = (20.0_f64 / (f64::from(random.f32()) * 0.8_f64 + 0.2_f64)) as u32;
-        Self {
-            position,
-            previous_position: position,
-            velocity,
-            bounds,
-            width: 0.02,
-            height: 0.02,
-            removed: false,
-            has_physics: true,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [brightness; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
-        }
+        state.lifetime = (20.0_f64 / (f64::from(random.f32()) * 0.8_f64 + 0.2_f64)) as u32;
+        state.velocity = velocity;
+        let mut quad = QuadState::new(sprite, quad_size);
+        quad.color = [brightness; 3];
+        Self { state, quad }
     }
 }
 
 impl Particle for SuspendedTownParticle {
-    crate::particles::accessors::forward_particle_accessors!(SuspendedTownParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
+        self.state.previous_position = self.state.position;
         // The unsigned remaining counter preserves post-decrement expiry at
         // zero.
-        if self.lifetime == 0 {
+        if self.state.lifetime == 0 {
             self.remove();
         } else {
-            self.lifetime -= 1;
-            self.move_by(context, self.velocity);
-            self.velocity *= 0.99_f64;
+            self.state.lifetime -= 1;
+            self.move_by(context, self.state.velocity);
+            self.state.velocity *= 0.99_f64;
         }
     }
 
     fn move_by(&mut self, _world: &LevelContext<'_>, displacement: DVec3) {
-        move_without_collision(&mut self.bounds, &mut self.position, displacement);
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
+        move_without_collision(
+            &mut self.state.bounds,
+            &mut self.state.position,
+            displacement,
         );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
     }
 }
 
 impl SingleQuadParticle for SuspendedTownParticle {
-    crate::particles::accessors::forward_quad_accessors!(SuspendedTownParticle);
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
-    }
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
     }
 }
 

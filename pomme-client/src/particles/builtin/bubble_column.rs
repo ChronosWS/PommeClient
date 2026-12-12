@@ -1,15 +1,10 @@
 use glam::DVec3;
 
-use super::super::particle::{
-    Particle, bounds_at, move_without_collision, resized_bounds, set_particle_size,
-};
+use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
-use super::super::resources::sprite_set::SpriteSet;
+use super::super::render::ParticleLayer;
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::position::BlockPos;
@@ -17,13 +12,10 @@ use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::world::block::FluidKind;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked
-))]
-#[pomme_particle_macros::quad_accessors]
-pub struct BubbleColumnUpParticle {}
+pub struct BubbleColumnUpParticle {
+    state: ParticleState,
+    quad: QuadState,
+}
 
 impl BubbleColumnUpParticle {
     fn new(position: DVec3, auxiliary: DVec3, sprite: AtlasRegion) -> Self {
@@ -31,10 +23,11 @@ impl BubbleColumnUpParticle {
         // parity.
         let mut random = fastrand::Rng::new();
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
-        let mut quad_size = randomized_quad_size(&mut random);
-        let bounds = resized_bounds(bounds_at(position, 0.2, 0.2), 0.02, 0.02);
-        quad_size *= random.f32() * 0.6_f32 + 0.2_f32;
-        let velocity = DVec3::new(
+        let mut quad = QuadState::new(sprite, randomized_quad_size(&mut random));
+        quad.quad_size *= random.f32() * 0.6_f32 + 0.2_f32;
+        let mut state = ParticleState::new(position);
+        state.set_size(0.02, 0.02);
+        state.velocity = DVec3::new(
             auxiliary.x * f64::from(0.2_f32)
                 + f64::from((random.f32() * 2.0_f32 - 1.0_f32) * 0.02_f32),
             auxiliary.y * f64::from(0.2_f32)
@@ -42,138 +35,35 @@ impl BubbleColumnUpParticle {
             auxiliary.z * f64::from(0.2_f32)
                 + f64::from((random.f32() * 2.0_f32 - 1.0_f32) * 0.02_f32),
         );
-        let lifetime = (40.0_f64 / (f64::from(random.f32()) * 0.8_f64 + 0.2_f64)) as u32;
-        Self {
-            position,
-            previous_position: position,
-            velocity,
-            bounds,
-            width: 0.02,
-            height: 0.02,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
-        }
+        state.lifetime = (40.0_f64 / (f64::from(random.f32()) * 0.8_f64 + 0.2_f64)) as u32;
+        state.gravity = -0.125;
+        state.friction = 0.85;
+        Self { state, quad }
     }
 }
 
 impl Particle for BubbleColumnUpParticle {
-    crate::particles::accessors::forward_particle_accessors!(BubbleColumnUpParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age += 1;
-        if age >= self.lifetime {
-            self.remove();
-        } else {
-            self.velocity.y -= 0.04_f64 * f64::from(-0.125_f32);
-            self.move_by(context, self.velocity);
-            self.velocity *= f64::from(0.85_f32);
-            if self.on_ground {
-                self.velocity.x *= f64::from(0.7_f32);
-                self.velocity.z *= f64::from(0.7_f32);
-            }
-        }
-        if self.is_alive() && !is_water(context, self.position) {
+        self.super_tick(context);
+        if self.is_alive() && !is_water(context, self.state.position) {
             self.remove();
         }
-    }
-
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            move_without_collision(&mut self.bounds, &mut self.position, allowed);
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
-        }
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
     }
 }
 
 impl SingleQuadParticle for BubbleColumnUpParticle {
-    crate::particles::accessors::forward_quad_accessors!(BubbleColumnUpParticle);
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
     }
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
-    }
 }
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked
-))]
-#[pomme_particle_macros::quad_accessors]
 pub struct WaterCurrentDownParticle {
+    state: ParticleState,
+    quad: QuadState,
     angle: f32,
 }
 
@@ -181,132 +71,50 @@ impl WaterCurrentDownParticle {
     fn new(position: DVec3, sprite: AtlasRegion) -> Self {
         let mut random = fastrand::Rng::new();
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
-        let mut quad_size = randomized_quad_size(&mut random);
-        let lifetime = (random.f32() * 60.0_f32) as u32 + 30;
-        let bounds = resized_bounds(bounds_at(position, 0.2, 0.2), 0.02, 0.02);
-        quad_size *= random.f32() * 0.6_f32 + 0.2_f32;
+        let mut quad = QuadState::new(sprite, randomized_quad_size(&mut random));
+        let mut state = ParticleState::new(position);
+        state.lifetime = (random.f32() * 60.0_f32) as u32 + 30;
+        state.set_size(0.02, 0.02);
+        quad.quad_size *= random.f32() * 0.6_f32 + 0.2_f32;
+        state.velocity = DVec3::new(0.0, -0.05, 0.0);
+        state.has_physics = false;
         Self {
-            position,
-            previous_position: position,
-            velocity: DVec3::new(0.0, -0.05, 0.0),
-            bounds,
-            width: 0.02,
-            height: 0.02,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: false,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
+            state,
+            quad,
             angle: 0.0,
         }
     }
 }
 
 impl Particle for WaterCurrentDownParticle {
-    crate::particles::accessors::forward_particle_accessors!(WaterCurrentDownParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age += 1;
-        if age >= self.lifetime {
+        self.state.previous_position = self.state.position;
+        let age = self.state.age;
+        self.state.age += 1;
+        if age >= self.state.lifetime {
             self.remove();
         } else {
             let scaled_angle = f64::from(self.angle) * 10430.378350470453_f64;
-            self.velocity.x += f64::from(0.6_f32 * mth_sample(scaled_angle + 16384.0_f64));
-            self.velocity.z += f64::from(0.6_f32 * mth_sample(scaled_angle));
-            self.velocity.x *= 0.07_f64;
-            self.velocity.z *= 0.07_f64;
-            self.move_by(context, self.velocity);
-            if !is_water(context, self.position) || self.on_ground {
+            self.state.velocity.x += f64::from(0.6_f32 * mth_sample(scaled_angle + 16384.0_f64));
+            self.state.velocity.z += f64::from(0.6_f32 * mth_sample(scaled_angle));
+            self.state.velocity.x *= 0.07_f64;
+            self.state.velocity.z *= 0.07_f64;
+            self.move_by(context, self.state.velocity);
+            if !is_water(context, self.state.position) || self.state.on_ground {
                 self.remove();
             }
             self.angle += 0.08_f32;
         }
     }
-
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            move_without_collision(&mut self.bounds, &mut self.position, allowed);
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
-        }
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
-    }
 }
 
 impl SingleQuadParticle for WaterCurrentDownParticle {
-    crate::particles::accessors::forward_quad_accessors!(WaterCurrentDownParticle);
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
-    }
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
     }
 }
 

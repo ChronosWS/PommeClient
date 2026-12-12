@@ -1,27 +1,18 @@
 use glam::DVec3;
 
-use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle::{Particle, ParticleState, move_without_collision, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
-use super::super::resources::sprite_set::SpriteSet;
+use super::super::render::{ParticleLayer, ParticleLight};
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    on_ground,
-    stopped_by_collision,
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked,
-))]
-#[pomme_particle_macros::quad_accessors]
 pub struct PortalParticle {
+    state: ParticleState,
+    quad: QuadState,
     anchor: DVec3,
 }
 
@@ -34,87 +25,53 @@ impl PortalParticle {
         let _base_quad_size = randomized_quad_size(&mut random);
         let quad_size = 0.1_f32 * (random.f32() * 0.2_f32 + 0.5_f32);
         let brightness = random.f32() * 0.6_f32 + 0.4_f32;
-        let lifetime = (random.f32() * 10.0_f32) as u32 + 40;
+        let mut state = ParticleState::new(position);
+        state.velocity = auxiliary;
+        state.lifetime = (random.f32() * 10.0_f32) as u32 + 40;
+        let mut quad = QuadState::new(sprite, quad_size);
+        quad.color = [brightness * 0.9, brightness * 0.3, brightness];
         Self {
-            position,
-            previous_position: position,
+            state,
+            quad,
             anchor: position,
-            velocity: auxiliary,
-            bounds: bounds_at(position, 0.2, 0.2),
-            width: 0.2,
-            height: 0.2,
-            removed: false,
-            has_physics: true,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [brightness * 0.9, brightness * 0.3, brightness],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
         }
     }
 }
 
 impl Particle for PortalParticle {
-    crate::particles::accessors::forward_particle_accessors!(PortalParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, _context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age += 1;
-        if age >= self.lifetime {
+        self.state.previous_position = self.state.position;
+        let age = self.state.age;
+        self.state.age += 1;
+        if age >= self.state.lifetime {
             self.remove();
         } else {
-            let mut pos = self.age as f32 / self.lifetime as f32;
+            let mut pos = self.state.age as f32 / self.state.lifetime as f32;
             let a = pos;
             pos = -pos + pos * pos * 2.0;
             pos = 1.0 - pos;
             // Vanilla assigns coordinates directly, leaving bounds unchanged.
-            self.position = DVec3::new(
-                self.anchor.x + self.velocity.x * f64::from(pos),
-                self.anchor.y + self.velocity.y * f64::from(pos) + f64::from(1.0 - a),
-                self.anchor.z + self.velocity.z * f64::from(pos),
+            self.state.position = DVec3::new(
+                self.anchor.x + self.state.velocity.x * f64::from(pos),
+                self.anchor.y + self.state.velocity.y * f64::from(pos) + f64::from(1.0 - a),
+                self.anchor.z + self.state.velocity.z * f64::from(pos),
             );
         }
     }
 
     fn move_by(&mut self, _world: &LevelContext<'_>, displacement: DVec3) {
-        move_without_collision(&mut self.bounds, &mut self.position, displacement);
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
+        move_without_collision(
+            &mut self.state.bounds,
+            &mut self.state.position,
+            displacement,
         );
     }
 
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
-    }
-
     fn get_light_coords(&self, world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
-        let base = world.get_light_coords(self.position);
-        let mut brightness = self.age as f32 / self.lifetime as f32;
+        let base = world.get_light_coords(self.state.position);
+        let mut brightness = self.state.age as f32 / self.state.lifetime as f32;
         brightness *= brightness;
         brightness *= brightness;
         let emitted = (brightness.clamp(0.0, 1.0) * 240.0) as u16;
@@ -126,33 +83,18 @@ impl Particle for PortalParticle {
 }
 
 impl SingleQuadParticle for PortalParticle {
-    crate::particles::accessors::forward_quad_accessors!(PortalParticle);
-
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
+    quad_impl!();
 
     fn get_quad_size(&self, partial_tick: f32) -> f32 {
-        let mut s = (self.age as f32 + partial_tick) / self.lifetime as f32;
+        let mut s = (self.state.age as f32 + partial_tick) / self.state.lifetime as f32;
         s = 1.0 - s;
         s *= s;
         s = 1.0 - s;
-        self.quad_size * s
+        self.quad.quad_size * s
     }
 
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
-    }
-
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
     }
 }
 

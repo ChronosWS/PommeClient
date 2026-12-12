@@ -4,23 +4,21 @@ use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
+use super::super::render::{ParticleLayer, ParticleLight};
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::position::BlockPos;
 use crate::renderer::chunk::block_lighter::LightLevels;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(speed_up_when_y_motion_is_blocked,))]
-#[pomme_particle_macros::quad_accessors]
 pub struct SquidInkParticle {
+    state: ParticleState,
+    quad: QuadState,
     sprites: Rc<dyn SpriteSet>,
 }
 
@@ -28,147 +26,57 @@ impl SquidInkParticle {
     fn new(position: DVec3, auxiliary: DVec3, color: u32, sprites: Rc<dyn SpriteSet>) -> Self {
         let sprite = sprites.first();
         let mut random = fastrand::Rng::new();
-        let bounds = bounds_at(position, 0.2, 0.2);
         // Position-only superclass construction still draws its overwritten
         // lifetime.
-        let lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
+        let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
         let quad_size = randomized_quad_size(&mut random);
         let mut particle = Self {
-            position,
-            previous_position: position,
-            velocity: DVec3::ZERO,
-            bounds,
-            width: 0.2,
-            height: 0.2,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            gravity: 0.0,
-            friction: 0.91,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
+            state: ParticleState {
+                friction: 0.92,
+                velocity: auxiliary,
+                has_physics: false,
+                ..ParticleState::new(position)
+            },
+            quad: QuadState::new(sprite, quad_size),
             sprites,
-            sprite,
         };
-        particle.friction = 0.92;
-        particle.quad_size = 0.5;
-        particle.alpha = 1.0;
-        particle.color = [
+        particle.quad.quad_size = 0.5;
+        particle.quad.color = [
             ((color >> 16) & 0xff) as f32 / 255.0,
             ((color >> 8) & 0xff) as f32 / 255.0,
             (color & 0xff) as f32 / 255.0,
         ];
-        particle.lifetime = (particle.quad_size * 12.0 / (random.f32() * 0.8 + 0.2)) as u32;
-        particle.sprite = particle.sprites.get(particle.age, particle.lifetime);
-        particle.has_physics = false;
-        particle.velocity = auxiliary;
+        particle.state.lifetime =
+            (particle.quad.quad_size * 12.0 / (random.f32() * 0.8 + 0.2)) as u32;
+        particle.quad.sprite = particle
+            .sprites
+            .get(particle.state.age, particle.state.lifetime);
         particle
     }
 }
 
 impl Particle for SquidInkParticle {
-    crate::particles::accessors::forward_particle_accessors!(SquidInkParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age += 1;
-        if age >= self.lifetime {
-            self.remove();
-        } else {
-            self.velocity.y -= 0.04 * f64::from(self.gravity);
-            self.move_by(context, self.velocity);
-            self.velocity *= f64::from(self.friction);
-            if self.on_ground {
-                self.velocity.x *= f64::from(0.7_f32);
-                self.velocity.z *= f64::from(0.7_f32);
-            }
-        }
-        if !self.removed {
-            self.sprite = self.sprites.get(self.age, self.lifetime);
-        }
+        self.super_tick(context);
+        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
         // SimpleAnimatedParticle updates alpha even on the expiration tick.
-        if self.age > self.lifetime / 2 {
-            self.alpha =
-                1.0 - (self.age as f32 - (self.lifetime / 2) as f32) / self.lifetime as f32;
+        if self.state.age > self.state.lifetime / 2 {
+            self.quad.alpha = 1.0
+                - (self.state.age as f32 - (self.state.lifetime / 2) as f32)
+                    / self.state.lifetime as f32;
         }
-        // SquidInkParticle repeats the live sprite/fade stage before querying
-        // air.
-        if !self.removed {
-            self.sprite = self.sprites.get(self.age, self.lifetime);
-            if self.age > self.lifetime / 2 {
-                self.alpha =
-                    1.0 - (self.age as f32 - (self.lifetime / 2) as f32) / self.lifetime as f32;
-            }
-            if context
+        if !self.state.removed
+            && context
                 .block_state_table()
-                .block_state_data(context.get_block_state(BlockPos::containing(self.position)))
+                .block_state_data(
+                    context.get_block_state(BlockPos::containing(self.state.position)),
+                )
                 .is_air()
-            {
-                self.velocity.y -= f64::from(0.0074_f32);
-            }
-        }
-    }
-
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let mut movement = displacement;
-        if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
         {
-            movement = world.collide(&self.bounds, displacement, self.position.y);
+            self.state.velocity.y -= f64::from(0.0074_f32);
         }
-        if movement != DVec3::ZERO {
-            move_without_collision(&mut self.bounds, &mut self.position, movement);
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && movement.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != movement.y && displacement.y < 0.0;
-        if displacement.x != movement.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != movement.z {
-            self.velocity.z = 0.0;
-        }
-    }
-
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
     }
 
     fn get_light_coords(&self, _world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
@@ -180,29 +88,10 @@ impl Particle for SquidInkParticle {
 }
 
 impl SingleQuadParticle for SquidInkParticle {
-    crate::particles::accessors::forward_quad_accessors!(SquidInkParticle);
-
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
+    quad_impl!();
 
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Translucent
-    }
-
-    fn extract(
-        &self,
-        world: &LevelContext<'_>,
-        view: &ParticleView<'_>,
-        output: &mut Vec<QuadParticleRenderState>,
-    ) {
-        extract_camera_quad(self, self.previous_roll, world, view, output);
     }
 }
 

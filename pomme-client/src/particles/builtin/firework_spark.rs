@@ -7,29 +7,19 @@ use std::rc::Rc;
 
 use glam::DVec3;
 
-use super::super::particle::{Particle, bounds_at, move_without_collision, set_particle_size};
+use super::super::particle::{Particle, ParticleState, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
+use super::super::render::{ParticleLayer, ParticleLight, ParticleView, QuadParticleRenderState};
 use super::super::resources::sprite_set::SpriteSet;
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_quantized_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, extract_quantized_camera_quad, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked,
-    age,
-    lifetime,
-))]
-#[pomme_particle_macros::quad_accessors]
 pub struct SparkParticle {
-    age: i32,
-    lifetime: i32,
+    state: ParticleState,
+    quad: QuadState,
     sprites: Rc<dyn SpriteSet>,
 }
 
@@ -39,26 +29,15 @@ impl SparkParticle {
         let mut random = fastrand::Rng::new();
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as i32;
         let quad_size = randomized_quad_size(&mut random) * 0.75_f32;
-        let lifetime = 48 + random.i32(0..12);
+        let lifetime = (48 + random.i32(0..12)) as u32;
+        let mut state = ParticleState::new(position);
+        state.velocity = auxiliary;
+        state.lifetime = lifetime;
+        state.gravity = 0.1;
+        state.friction = 0.91;
         let mut particle = Self {
-            position,
-            previous_position: position,
-            velocity: auxiliary,
-            bounds: bounds_at(position, 0.2_f32, 0.2_f32),
-            width: 0.2,
-            height: 0.2,
-            removed: false,
-            on_ground: false,
-            stopped_by_collision: false,
-            has_physics: true,
-            age: 0,
-            lifetime,
-            quad_size,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
+            state,
+            quad: QuadState::new(sprite, quad_size),
             sprites: Rc::clone(&sprites),
         };
         particle.set_sprite_from_age(sprites.as_ref());
@@ -67,90 +46,19 @@ impl SparkParticle {
 }
 
 impl Particle for SparkParticle {
-    crate::particles::accessors::forward_particle_accessors!(SparkParticle);
+    particle_impl!(quad);
 
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
     fn tick(&mut self, context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age = self.age.wrapping_add(1);
-        if age >= self.lifetime {
-            self.remove();
-        } else {
-            self.velocity.y -= 0.04_f64 * f64::from(0.1_f32);
-            self.move_by(context, self.velocity);
-            self.velocity *= f64::from(0.91_f32);
-            if self.on_ground {
-                self.velocity.x *= f64::from(0.7_f32);
-                self.velocity.z *= f64::from(0.7_f32);
-            }
-        }
-        let sprites = Rc::clone(&self.sprites);
-        self.set_sprite_from_age(sprites.as_ref());
+        self.super_tick(context);
+        self.set_sprite_from_age(&*Rc::clone(&self.sprites));
         // SimpleAnimatedParticle continues even on the base removal tick.
-        if self.age > self.lifetime / 2 {
-            self.alpha =
-                1.0_f32 - (self.age as f32 - (self.lifetime / 2) as f32) / self.lifetime as f32;
+        if self.state.age > self.state.lifetime / 2 {
+            self.quad.alpha = 1.0_f32
+                - (self.state.age as f32 - (self.state.lifetime / 2) as f32)
+                    / self.state.lifetime as f32;
         }
     }
-    fn move_by(&mut self, world: &LevelContext<'_>, displacement: DVec3) {
-        if self.stopped_by_collision {
-            return;
-        }
-        let allowed = if self.has_physics
-            && displacement != DVec3::ZERO
-            && displacement.length_squared() < 10000.0
-        {
-            world.collide(&self.bounds, displacement, self.position.y)
-        } else {
-            displacement
-        };
-        if allowed != DVec3::ZERO {
-            move_without_collision(&mut self.bounds, &mut self.position, allowed);
-        }
-        if displacement.y.abs() >= f64::from(1.0e-5_f32) && allowed.y.abs() < f64::from(1.0e-5_f32)
-        {
-            self.stopped_by_collision = true;
-        }
-        self.on_ground = displacement.y != allowed.y && displacement.y < 0.0;
-        if displacement.x != allowed.x {
-            self.velocity.x = 0.0;
-        }
-        if displacement.z != allowed.z {
-            self.velocity.z = 0.0;
-        }
-    }
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn get_age(&self) -> u32 {
-        self.age.max(0) as u32
-    }
-    fn get_lifetime(&self) -> u32 {
-        self.lifetime.max(0) as u32
-    }
-    fn set_lifetime(&mut self, lifetime: u32) {
-        self.lifetime = lifetime.min(i32::MAX as u32) as i32;
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2_f32 * factor, 0.2_f32 * factor);
-    }
+
     fn get_light_coords(&self, _world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
         ParticleLight {
             block: 240,
@@ -160,26 +68,19 @@ impl Particle for SparkParticle {
 }
 
 impl SingleQuadParticle for SparkParticle {
-    crate::particles::accessors::forward_quad_accessors!(SparkParticle);
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.get_age(), self.get_lifetime());
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Translucent
     }
+
     fn extract(
         &self,
         world: &LevelContext<'_>,
         view: &ParticleView<'_>,
         output: &mut Vec<QuadParticleRenderState>,
     ) {
-        extract_quantized_camera_quad(self, self.previous_roll, world, view, output);
+        extract_quantized_camera_quad(self, self.quad.previous_roll, world, view, output);
     }
 }
 

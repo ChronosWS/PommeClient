@@ -8,31 +8,82 @@ use super::resources::sprite_set::SpriteSet;
 use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::world::level::LevelContext;
 
+/// Vanilla `SingleQuadParticle`'s own fields.
+#[derive(Clone, Debug)]
+pub struct QuadState {
+    pub quad_size: f32,
+    pub color: [f32; 3],
+    pub alpha: f32,
+    pub roll: f32,
+    pub previous_roll: f32,
+    pub sprite: AtlasRegion,
+}
+
+impl QuadState {
+    /// The field initializers of `SingleQuadParticle`; the constructor's quad
+    /// size draw stays with the caller, which owns the random stream.
+    pub fn new(sprite: AtlasRegion, quad_size: f32) -> Self {
+        Self {
+            quad_size,
+            color: [1.0; 3],
+            alpha: 1.0,
+            roll: 0.0,
+            previous_roll: 0.0,
+            sprite,
+        }
+    }
+}
+
 /// Only quad instances implement this; non-quad groups are not forced through
-/// sprite rendering. Base defaults and concrete tick/physics behavior are
-/// deferred.
+/// sprite rendering. Defaults mirror Vanilla `SingleQuadParticle`; implement
+/// `quad`/`quad_mut` (see `quad_impl!`).
 pub trait SingleQuadParticle: Particle {
-    fn get_sprite(&self) -> AtlasRegion;
-    fn set_sprite(&mut self, sprite: AtlasRegion);
-    /// Explicit opt-in by concrete tick code; not automatic base ticking.
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet);
+    fn quad(&self) -> &QuadState;
+    fn quad_mut(&mut self) -> &mut QuadState;
+    fn get_sprite(&self) -> AtlasRegion {
+        self.quad().sprite
+    }
+    fn set_sprite(&mut self, sprite: AtlasRegion) {
+        self.quad_mut().sprite = sprite;
+    }
+    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
+        let state = self.state();
+        if !state.removed {
+            let sprite = sprites.get(state.age, state.lifetime);
+            self.set_sprite(sprite);
+        }
+    }
     fn get_uv(&self) -> [f32; 4] {
         let sprite = self.get_sprite();
         [sprite.u_min, sprite.u_max, sprite.v_min, sprite.v_max]
     }
-    fn get_color(&self) -> [f32; 3];
+    fn get_color(&self) -> [f32; 3] {
+        self.quad().color
+    }
     fn get_render_color(&self, _partial_tick: f32) -> [f32; 3] {
         self.get_color()
     }
-    fn set_color(&mut self, color: [f32; 3]);
-    fn get_alpha(&self) -> f32;
-    fn set_alpha(&mut self, alpha: f32);
-    fn get_roll(&self) -> f32;
-    fn set_roll(&mut self, roll: f32);
+    fn set_color(&mut self, color: [f32; 3]) {
+        self.quad_mut().color = color;
+    }
+    fn get_alpha(&self) -> f32 {
+        self.quad().alpha
+    }
+    fn set_alpha(&mut self, alpha: f32) {
+        self.quad_mut().alpha = alpha;
+    }
+    fn get_roll(&self) -> f32 {
+        self.quad().roll
+    }
+    fn set_roll(&mut self, roll: f32) {
+        self.quad_mut().roll = roll;
+    }
     fn get_facing(&self) -> ParticleFacing {
         ParticleFacing::Camera
     }
-    fn get_quad_size(&self, partial_tick: f32) -> f32;
+    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
+        self.quad().quad_size
+    }
     fn get_layer(&self) -> ParticleLayer;
     /// Read-only simulation access; append zero or more owned quad entries to
     /// the group's frame output, preserving existing entries. A delayed Shriek
@@ -43,16 +94,34 @@ pub trait SingleQuadParticle: Particle {
         world: &LevelContext<'_>,
         view: &ParticleView<'_>,
         output: &mut Vec<QuadParticleRenderState>,
-    );
+    ) {
+        extract_camera_quad(self, self.quad().previous_roll, world, view, output);
+    }
 }
+
+/// Implements the storage-bound `SingleQuadParticle` methods for a struct
+/// holding `quad: QuadState`.
+macro_rules! quad_impl {
+    () => {
+        fn quad(&self) -> &$crate::particles::single_quad_particle::QuadState {
+            &self.quad
+        }
+
+        fn quad_mut(&mut self) -> &mut $crate::particles::single_quad_particle::QuadState {
+            &mut self.quad
+        }
+    };
+}
+
+pub(super) use quad_impl;
 
 pub(super) fn randomized_quad_size(random: &mut fastrand::Rng) -> f32 {
     0.1 * (random.f32() * 0.5 + 0.5) * 2.0
 }
 
 /// Quantize RGBA channels only on the camera quad appended by this extraction.
-pub(super) fn extract_quantized_camera_quad(
-    particle: &dyn SingleQuadParticle,
+pub(super) fn extract_quantized_camera_quad<P: SingleQuadParticle + ?Sized>(
+    particle: &P,
     previous_roll: f32,
     world: &LevelContext<'_>,
     view: &ParticleView<'_>,
@@ -67,8 +136,8 @@ pub(super) fn extract_quantized_camera_quad(
     }
 }
 
-pub(super) fn extract_camera_quad(
-    particle: &dyn SingleQuadParticle,
+pub(super) fn extract_camera_quad<P: SingleQuadParticle + ?Sized>(
+    particle: &P,
     previous_roll: f32,
     world: &LevelContext<'_>,
     view: &ParticleView<'_>,

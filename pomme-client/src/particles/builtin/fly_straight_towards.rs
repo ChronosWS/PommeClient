@@ -1,27 +1,18 @@
 use glam::DVec3;
 
-use super::super::particle::{Particle, bounds_at, set_particle_size};
+use super::super::particle::{Particle, ParticleState, bounds_at, particle_impl};
 use super::super::particle_provider::SpriteRegistration;
-use super::super::render::{
-    ParticleLayer, ParticleLight, ParticleRenderType, ParticleView, QuadParticleRenderState,
-};
-use super::super::resources::sprite_set::SpriteSet;
+use super::super::render::{ParticleLayer, ParticleLight, ParticleView, QuadParticleRenderState};
 use super::super::single_quad_particle::{
-    SingleQuadParticle, extract_camera_quad, randomized_quad_size,
+    QuadState, SingleQuadParticle, extract_quantized_camera_quad, quad_impl, randomized_quad_size,
 };
 use super::super::types::SimpleParticleType;
 use crate::renderer::chunk::atlas::AtlasRegion;
 use crate::world::level::LevelContext;
 
-#[pomme_particle_macros::particle_accessors(exclude(
-    on_ground,
-    stopped_by_collision,
-    gravity,
-    friction,
-    speed_up_when_y_motion_is_blocked,
-))]
-#[pomme_particle_macros::quad_accessors]
 pub struct FlyStraightTowardsParticle {
+    state: ParticleState,
+    quad: QuadState,
     anchor: DVec3,
     start_color: u32,
     end_color: u32,
@@ -29,87 +20,54 @@ pub struct FlyStraightTowardsParticle {
 
 impl FlyStraightTowardsParticle {
     fn new(anchor: DVec3, auxiliary: DVec3, sprite: AtlasRegion) -> Self {
-        let bounds = bounds_at(anchor, 0.2, 0.2);
         let mut random = fastrand::Rng::new();
         let _base_lifetime = (4.0_f32 / (random.f32() * 0.9_f32 + 0.1_f32)) as u32;
         let _base_quad_size = randomized_quad_size(&mut random);
         let position = anchor + auxiliary;
         let quad_size = 0.1_f32 * (random.f32() * 0.5_f32 + 0.2_f32);
         let lifetime = (random.f32() * 5.0_f32) as u32 + 25;
+        let mut state = ParticleState::new(position);
+        state.bounds = bounds_at(anchor, 0.2, 0.2);
+        state.velocity = auxiliary;
+        state.has_physics = false;
+        state.lifetime = lifetime;
         Self {
-            position,
-            previous_position: position,
+            state,
+            quad: QuadState::new(sprite, quad_size),
             anchor,
-            velocity: auxiliary,
-            bounds,
-            width: 0.2,
-            height: 0.2,
-            removed: false,
-            has_physics: false,
-            age: 0,
-            lifetime,
-            quad_size,
             start_color: 0xff45aefe,
             end_color: 0xffffffff,
-            color: [1.0; 3],
-            alpha: 1.0,
-            roll: 0.0,
-            previous_roll: 0.0,
-            sprite,
         }
     }
 }
 
 impl Particle for FlyStraightTowardsParticle {
-    crate::particles::accessors::forward_particle_accessors!(FlyStraightTowardsParticle);
-
-    fn as_single_quad(&self) -> Option<&dyn SingleQuadParticle> {
-        Some(self)
-    }
+    particle_impl!(quad);
 
     fn tick(&mut self, _context: &mut LevelContext<'_>) {
-        self.previous_position = self.position;
-        let age = self.age;
-        self.age += 1;
-        if age >= self.lifetime {
+        self.state.previous_position = self.state.position;
+        let age = self.state.age;
+        self.state.age += 1;
+        if age >= self.state.lifetime {
             self.remove();
         } else {
-            let progress = self.age as f32 / self.lifetime as f32;
+            let progress = self.state.age as f32 / self.state.lifetime as f32;
             let pos = 1.0_f32 - progress;
-            self.position = self.anchor + self.velocity * f64::from(pos);
+            self.state.position = self.anchor + self.state.velocity * f64::from(pos);
             let channel = |shift: u32| {
                 let start = ((self.start_color >> shift) & 255) as i32;
                 let end = ((self.end_color >> shift) & 255) as i32;
                 (start + (progress * (end - start) as f32).floor() as i32) as f32 / 255.0_f32
             };
-            self.color = [channel(16), channel(8), channel(0)];
-            self.alpha = channel(24);
+            self.quad.color = [channel(16), channel(8), channel(0)];
+            self.quad.alpha = channel(24);
         }
     }
 
     fn move_by(&mut self, _world: &LevelContext<'_>, _displacement: DVec3) {}
-    fn get_group(&self) -> ParticleRenderType {
-        ParticleRenderType::SingleQuads
-    }
-    fn set_pos(&mut self, position: DVec3) {
-        self.position = position;
-        self.bounds = bounds_at(position, self.width, self.height);
-    }
-    fn set_size(&mut self, width: f32, height: f32) {
-        set_particle_size(
-            &mut self.width,
-            &mut self.height,
-            &mut self.bounds,
-            width,
-            height,
-        );
-    }
-    fn scale(&mut self, factor: f32) {
-        self.quad_size *= factor;
-        self.set_size(0.2 * factor, 0.2 * factor);
-    }
+
     fn get_light_coords(&self, world: &LevelContext<'_>, _partial_tick: f32) -> ParticleLight {
-        let base = world.get_light_coords(self.position);
+        let base = world.get_light_coords(self.state.position);
         ParticleLight {
             block: 240,
             sky: base.sky,
@@ -118,33 +76,20 @@ impl Particle for FlyStraightTowardsParticle {
 }
 
 impl SingleQuadParticle for FlyStraightTowardsParticle {
-    crate::particles::accessors::forward_quad_accessors!(FlyStraightTowardsParticle);
+    quad_impl!();
 
-    fn set_sprite_from_age(&mut self, sprites: &dyn SpriteSet) {
-        if !self.removed {
-            self.sprite = sprites.get(self.age, self.lifetime);
-        }
-    }
-    fn get_quad_size(&self, _partial_tick: f32) -> f32 {
-        self.quad_size
-    }
     fn get_layer(&self) -> ParticleLayer {
         ParticleLayer::Opaque
     }
+
     fn extract(
         &self,
         world: &LevelContext<'_>,
         view: &ParticleView<'_>,
         output: &mut Vec<QuadParticleRenderState>,
     ) {
-        let index = output.len();
-        extract_camera_quad(self, self.previous_roll, world, view, output);
-        if let Some(quad) = output.get_mut(index) {
-            // Packing is separate from Source's per-tick byte interpolation.
-            quad.color = quad
-                .color
-                .map(|channel| (channel * 255.0_f32).floor() / 255.0_f32);
-        }
+        // Packing is separate from Source's per-tick byte interpolation.
+        extract_quantized_camera_quad(self, self.quad.previous_roll, world, view, output);
     }
 }
 
